@@ -117,7 +117,7 @@ test('showing the same sprite again starts it over', () => {
 
 test('the gait advances with horizontal travel and stops during a pause', () => {
   const { m } = run(1, () => ({ act: 'walk' }));
-  assert.equal(m.gait, 0.25);
+  assert.equal(m.gait, 0);
   const start = m.gait;
   run(1, walkingLeft(0, 1), m);
   assert.notEqual(m.gait, start);
@@ -129,7 +129,7 @@ test('the gait advances with horizontal travel and stops during a pause', () => 
 
 test('walking eases into the stride, brakes for the distance and settles its last step', () => {
   const dt = 1 / 60;
-  const top = 45;
+  const top = 54;
   const first = Motion.walkSpeed('walk', 0, 300, 300, dt);
   assert.ok(first > 0 && first < top / 10);
   assert.equal(Motion.walkSpeed('walk', top, 100, 300, dt), top);
@@ -137,11 +137,13 @@ test('walking eases into the stride, brakes for the distance and settles its las
   assert.ok(brake < top && brake > 0);
 
   const { m } = run(0.1, () => ({ act: 'walk', at: [1450, 500], walkTravel: 0 }));
+  assert.equal(m.gait, 0);
+  // A 300 px-tall pet covers about 65 px over the GIF's full cycle.
+  run(dt, () => ({ act: 'walk', walkTravel: (98 / 450) * 300 / 4 }), m);
   assert.equal(m.gait, 0.25);
-  run(dt, () => ({ act: 'walk', walkTravel: 15 }), m);
   const before = m.gait;
   run(0.16, () => ({ act: 'walk-stop', walkTravel: 0 }), m);
-  assert.ok(m.gait > before && m.gait >= 0.75 - 1e-12);
+  assert.ok(m.gait > before && Math.abs(m.gait - 30 / 59) < 1e-12);
 });
 
 test('jump and release lower the hips while the feet are on the floor', () => {

@@ -25,13 +25,14 @@ const Motion = (() => {
   const MAX_ACCEL = 4000; // screen px/s²: more than this is her window jumping
   const STEP = 1 / 120;
   // Speed is in pet heights/s. Both gaits use the same drawn stride.
-  // One cycle moves 96 pixels on the skirt-walk drawing's 500 px canvas.
+  // One cycle of the side-on walk covers 98 px on a 450 px-tall canvas.
   const GAIT = {
-    walk: { speed: 0.15, swing: 0.43, lift: 47, bob: 12, lean: -0.045 },
+    walk: { speed: 0.18, swing: 0.43, lift: 47, bob: 12, lean: -0.045 },
     run: { speed: 0.25, swing: 0.54, lift: 69, bob: 20, lean: -0.095 },
   };
-  const STRIDE = 96 / 500;
-  const GATHERED = [[0.25, 0.32], [0.75, 0.82]]; // feet pass underneath the hips
+  const STRIDE = 98 / 450;
+  // The feet pass underneath the hips at the start and halfway through.
+  const GATHERED = [[0, 5 / 59], [30 / 59, 35 / 59]];
   const JUMP_TIME = 1.10;
   const HOP_TIME = 0.45;
   const CROUCH = [[0, 0], [0.16, 1], [0.28, 0], [0.77, 0], [0.89, 0.84], [1, 0]];
