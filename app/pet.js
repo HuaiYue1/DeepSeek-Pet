@@ -34,6 +34,10 @@ let drawnKey = null;
 let renderedKey = null;
 let drawnMirror = false;
 let drawnLift = 0;
+let character = null;
+let articulating = false;
+let travel = 0; // signed, acknowledged movement, including a final pending reply
+let petW = 204;
 let puppet = null; // drawing her part by part (puppet.js), if there is WebGL2
 const motion = Motion.create();
 let look = 0; // a head tilt she looks about with
@@ -259,7 +263,7 @@ function walk({ dir = Math.random() < 0.5 ? -1 : 1, distance, run = false, line 
     acc: 0,
     travel: 0,
     pending: false,
-    pause: 0,
+    pause: character ? 0.13 : 0,
     turning: false,
     stuck: 0,
   };
@@ -301,7 +305,7 @@ function stepWalk(dt) {
   if (w.pending) return;
   if (w.left <= 0) {
     petEl.dataset.act = 'walk-stop';
-    w.pause = 0.16;
+    w.pause = character ? 0.30 : 0.16;
     return;
   }
   const speed = Motion.walkSpeed(w.act, w.speed, w.left - w.acc, petH, dt);
@@ -313,6 +317,7 @@ function stepWalk(dt) {
   w.pending = true;
   window.pet.walk(w.dir * step).then(({ moved, busy, hop }) => {
     w.pending = false;
+    if (character && moved && !hop && !busy) travel += moved;
     if (walking !== w) return;
     if (busy) {
       w.speed = w.acc = 0;
@@ -337,7 +342,7 @@ function stepWalk(dt) {
       // Gather her feet at the edge before she turns around.
       w.speed = w.acc = 0;
       w.turning = true;
-      w.pause = 0.16;
+      w.pause = character ? 0.30 : 0.16;
       petEl.dataset.act = 'walk-stop';
     }
   }, () => { if (walking === w) stopWalking(); });
@@ -398,7 +403,7 @@ function stretch() {
 function lookAround() {
   show('idle', { line: eventLine('look'), ms: 2800 });
   fx('question');
-  if (puppet) {
+  if (character || puppet) {
     // she tilts her head one way, then the other
     look = 0.1;
     later('next', 700, () => {
@@ -560,6 +565,10 @@ function spritePoint(x, y) {
 }
 
 function overPet(x, y) {
+  if (character) {
+    const [bx, by] = boxPoint(x, y);
+    return character.hit(bx / petW, by / petH);
+  }
   const at = spritePoint(x, y);
   if (!at) return false;
   const map = hitMaps[renderedKey || current];
@@ -632,8 +641,8 @@ function drawPose() {
 function drawCharacter(dt) {
   puppetDue += dt;
   const act = petEl.dataset.act || '';
-  const mirror = petEl.classList.contains('mirrored');
-  if (Motion.calm(motion) && puppetDue < 1 / 20 && motion.shows === shows
+  const mirror = !character && petEl.classList.contains('mirrored');
+  if (!articulating && !travel && Motion.calm(motion) && puppetDue < 1 / 20 && motion.shows === shows
       && motion.act === act && motion.mirrored === mirror && !dragging) return; // only breathing and such: fewer frames will do
   Motion.step(motion, puppetDue, {
     at: [window.screenX, window.screenY],
@@ -649,7 +658,19 @@ function drawCharacter(dt) {
     look,
   });
   if (walking) walking.travel = 0;
+  const elapsed = puppetDue;
   puppetDue = 0;
+  if (character) {
+    const crossing = act === 'hop' ? Math.min(1, motion.actT / 0.45) : null;
+    const pose = character.render(motion, elapsed, {
+      dir: facing, travel, held: dragging, width: petW, height: petH, crossing,
+    });
+    articulating = pose.active;
+    travel = 0;
+    shadow.style.opacity = motion.shadow;
+    shadow.style.transform = 'scale(' + (1 - 0.36 * pose.tuck) + ')';
+    return;
+  }
   const selected = Frames.select(motion);
   const frameImage = selected ? images[selected] : null;
   const pose = motion.pose;
@@ -693,7 +714,7 @@ function frame(now) {
   }
   drawCharacter(dt);
   if (walking) stepWalk(dt);
-  if (puppet || moving || drawnKey) requestAnimationFrame(frame);
+  if (character || puppet || moving || drawnKey) requestAnimationFrame(frame);
   else framing = false;
 }
 
@@ -728,7 +749,7 @@ function pickUp() {
   const box = petEl.getBoundingClientRect();
   const map = hitMaps[current];
   const com = map ? [(map.com[0] * box.width) / map.w, (map.com[1] * box.height) / map.h] : [box.width / 2, box.height / 2];
-  if (petEl.classList.contains('mirrored')) com[0] = box.width - com[0];
+  if (!character && petEl.classList.contains('mirrored')) com[0] = box.width - com[0];
   const spread = map ? (map.spread * box.height) / map.h : box.height / 4;
   Swing.grab(swing, { pivot: grabbedAt, com, spread, size: [box.width, box.height], at: windowAt || [window.screenX, window.screenY] });
   petEl.style.setProperty('--pivot-x', `${grabbedAt[0]}px`);
@@ -782,11 +803,7 @@ function click() {
   }
 }
 
-petEl.addEventListener('dblclick', () => {
-  show('eat', { ms: 3600 });
-  playAct('munch', 1800);
-  fx('coin', 3, 250);
-});
+petEl.addEventListener('dblclick', munch);
 
 document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -798,6 +815,7 @@ document.addEventListener('contextmenu', (e) => {
 
 function applyGeometry(g) {
   petH = g.petH;
+  petW = g.petW;
   document.documentElement.style.setProperty('--pet-w', `${g.petW}px`);
   document.documentElement.style.setProperty('--pet-h', `${g.petH}px`);
   document.documentElement.style.setProperty('--floor', `${g.floor}px`);
@@ -807,7 +825,8 @@ window.pet.onCommand((cmd) => {
   attention();
   if (cmd.type === 'state') {
     stopWalking();
-    if (cmd.key === 'think') deepThink();
+    if (cmd.key === 'eat') munch();
+    else if (cmd.key === 'think') deepThink();
     else if (cmd.key === 'sleep') nap();
     else show(cmd.key, { ms: cmd.key === 'idle' ? 3600 : 4200 });
   } else if (cmd.type === 'say') {
@@ -846,11 +865,15 @@ async function start() {
   rigs = init.rigs || {};
   roam = init.roam !== false;
   applyGeometry(init.geometry);
-  await Promise.all([
-    ...Object.entries(sprites).map(([key, url]) => buildHitMap(key, url)),
-    ...Object.entries(init.animations || {}).map(([key, bytes]) => Frames.load(key, bytes, registerImage)),
-  ]);
-  puppet = Puppet.create(canvas);
+  await Promise.all(Object.entries(sprites).map(([key, url]) => buildHitMap(key, url)));
+  try {
+    character = Character.create(frameCanvas, images);
+    petEl.classList.add('layered', 'drawn-frame');
+  } catch (error) {
+    console.warn('Using original animation renderer:', error);
+    await Promise.all(Object.entries(init.animations || {}).map(([key, bytes]) => Frames.load(key, bytes, registerImage)));
+    puppet = Puppet.create(canvas);
+  }
   if (puppet) {
     petEl.classList.add('puppet');
     // GIF actions use the 2D canvas independently of WebGL.

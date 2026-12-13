@@ -1,0 +1,62 @@
+// Hidden page, no network, tray or real desktop movement. Only the OS end
+// of IPC is stubbed. Run this through renderer.test.mjs with a fresh profile.
+const { app, BrowserWindow, ipcMain } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+
+app.disableHardwareAcceleration();
+app.whenReady().then(async () => {
+  const root = path.resolve(__dirname, '..');
+  const { STATES, MORE_LINES, EVENT_LINES, RIGS } = await import('../art/states.mjs');
+  const sprites = {};
+  for (const key of Object.keys(STATES)) {
+    const file = path.join(root, 'art/png', key + '.png');
+    sprites[key] = 'data:image/png;base64,' + fs.readFileSync(file).toString('base64');
+  }
+  ipcMain.handle('pet:init', () => ({
+    states: STATES, moreLines: MORE_LINES, eventLines: EVENT_LINES, rigs: RIGS, sprites,
+    roam: false, geometry: { petW: 204, petH: 300, floor: 18 },
+  }));
+  ipcMain.handle('pet:where', () => ({}));
+  ipcMain.handle('pet:walk', (_, moved) => ({ moved }));
+  const win = new BrowserWindow({
+    show: false, width: 440, height: 500,
+    webPreferences: { preload: path.join(root, 'app/preload.cjs'), backgroundThrottling: false },
+  });
+  await win.loadFile(path.join(root, 'app/index.html'));
+  const result = await win.webContents.executeJavaScript(`(async () => {
+    const until = performance.now() + 15000;
+    while (!character && performance.now() < until) await new Promise(r => setTimeout(r, 30));
+    if (!character || !petEl.classList.contains('layered')) throw Error('layered renderer did not start');
+    const names = Object.keys(states);
+    for (const state of names) {
+      show(state, { ms: 0, quiet: true });
+      for (let i = 0; i < 10; ++i) drawCharacter(1 / 30);
+      const box = petEl.getBoundingClientRect();
+      const rendered = frameCanvas.getBoundingClientRect();
+      if (Math.abs(rendered.width / box.width - 1.48) > .01) throw Error('CSS canvas geometry');
+      let hits = 0, misses = 0;
+      const w = frameCanvas.width, h = frameCanvas.height;
+      const pixels = frameContext.getImageData(0, 0, w, h).data;
+      for (let y = 4; y < h; y += 8) {
+        for (let x = 4; x < w; x += 8) {
+          const alpha = pixels[(y * w + x) * 4 + 3];
+          const hit = overPet(rendered.left + (x + .5) / w * rendered.width, rendered.top + (y + .5) / h * rendered.height);
+          if (alpha > 230) ++hits;
+          if ((alpha > 230 && !hit) || (alpha < 3 && hit)) ++misses;
+        }
+      }
+      if (hits < 160 || misses > hits * .05) throw Error(state + ' ' + JSON.stringify({hits,misses}));
+    }
+    walk({dir: -1, distance: 12, line: null});
+    const end = performance.now() + 6000;
+    while (walking && performance.now() < end) await new Promise(r => setTimeout(r, 20));
+    if (walking || petEl.dataset.act) throw Error('walk did not settle');
+    return names.length;
+  })()`);
+  console.log('rendered ' + result + ' states');
+  app.exit(0);
+}).catch(error => {
+  console.error(error);
+  app.exit(1);
+});
