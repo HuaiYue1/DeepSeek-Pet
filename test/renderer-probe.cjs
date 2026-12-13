@@ -18,7 +18,11 @@ app.whenReady().then(async () => {
     roam: false, geometry: { petW: 204, petH: 300, floor: 18 },
   }));
   ipcMain.handle('pet:where', () => ({}));
-  ipcMain.handle('pet:walk', (_, moved) => ({ moved }));
+  let movedTotal = 0;
+  ipcMain.handle('pet:walk', (_, moved) => {
+    movedTotal += moved;
+    return { moved };
+  });
   const win = new BrowserWindow({
     show: false, width: 440, height: 500,
     webPreferences: { preload: path.join(root, 'app/preload.cjs'), backgroundThrottling: false },
@@ -48,12 +52,30 @@ app.whenReady().then(async () => {
       }
       if (hits < 160 || misses > hits * .05) throw Error(state + ' ' + JSON.stringify({hits,misses}));
     }
-    walk({dir: -1, distance: 12, line: null});
-    const end = performance.now() + 6000;
-    while (walking && performance.now() < end) await new Promise(r => setTimeout(r, 20));
-    if (walking || petEl.dataset.act) throw Error('walk did not settle');
+    // A minimized or hidden Windows runner need not deliver display ticks.
+    // Advance the real frame callback at 60 Hz, yielding for each IPC reply.
+    // An already scheduled native callback may run once before the first tick.
+    const native = window.requestAnimationFrame;
+    let next = frame;
+    window.requestAnimationFrame = cb => { next = cb; return 0; };
+    try {
+      walk({dir: -1, distance: 12, line: null});
+      for (let tick = 0; tick < 120 && walking; ++tick) {
+        const draw = next;
+        next = null;
+        if (!draw) throw Error('frame loop stopped while walking');
+        draw(lastFrame + 1000 / 60);
+        const end = performance.now() + 3000;
+        while (walking?.pending && performance.now() < end) await new Promise(r => setTimeout(r, 4));
+        if (walking?.pending) throw Error('walk IPC did not complete');
+      }
+      if (walking || petEl.dataset.act) throw Error('walk did not settle ' + JSON.stringify(walking));
+    } finally {
+      window.requestAnimationFrame = native;
+    }
     return names.length;
   })()`);
+  if (movedTotal !== -12) throw Error('unexpected travel ' + movedTotal);
   console.log('rendered ' + result + ' states');
   app.exit(0);
 }).catch(error => {
