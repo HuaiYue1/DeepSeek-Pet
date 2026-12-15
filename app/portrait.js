@@ -109,6 +109,13 @@ const Portrait = (() => {
     part('dress', 153, 485, 513, 381,
       left + ' Q326 848 373 850Q408 857 440 851Q492 850 530 839L562 826Q650 785 656 723L633 707L615 668L572 635L552 586L510 539L507 513L443 525L394 530L293 518Z',
       handCutouts);
+    // Preserve the painted cuff, piping, highlights and skin at rest.
+    // Keep these cuts just inside the larger holes in the dress, so no
+    // nearby ribbon or hair gets carried along by an arm.
+    part('handL', 221, 570, 106, 96,
+      'M231 613C233 590 258 580 278 582C300 577 321 594 316 617Q311 632 299 635Q286 656 264 656Q226 654 231 613Z');
+    part('handR', 462, 570, 116, 96,
+      'M473 608Q475 580 501 579Q540 576 558 610C571 640 548 657 526 655Q504 654 492 638Q472 630 473 608Z');
     part('shoeL', 275, 797, 111, 105,
       'M283 834Q317 844 376 851L379 905H275Z', [], g => fill(g, 'M285 843L293 804L369 810L374 865L293 863Z', '#222743'));
     part('shoeR', 425, 797, 110, 105,
@@ -159,7 +166,7 @@ const Portrait = (() => {
 
     function eyes() {
       const close = max(p.blink, p.key === 'sideeye' ? 0.48 : 0);
-      const happy = max(p.joy, p.pet);
+      const happy = max(p.joy, p.pet, p.smileEyes);
       const gaze = p.glanceX * 7 + sin(p.headTurn) * 7 + (p.key === 'sideeye' ? 12 : 0);
       for (const i of [-1, 1]) {
         const left = i < 0, x = left ? 292 : 493, y = left ? 426 : 411;
@@ -170,28 +177,34 @@ const Portrait = (() => {
         const wipe = left ? 'M233 422L244 394L248 398L253 394L259 376L272 377L277 369L300 373L315 374Q323 392 341 404L346 451Q329 471 285 465Q246 459 233 422Z'
           : 'M432 388Q442 357 484 354L501 357L507 351Q535 372 549 398L541 421Q519 458 461 450Q434 431 432 388Z';
         const dx = gaze - p.think * 3, dy = p.glanceY * 5 - p.think * 6;
-        if (close < 0.01 && p.busy < 0.4 && abs(dx) + abs(dy) < 1.1) continue;
+        if (close < 0.055 && p.busy < 0.4 && abs(dx) + abs(dy) < 1.1) continue;
         ctx.save();
-        if (close > 0.01 || p.busy > 0.4) {
+        if (close >= 0.055 || p.busy > 0.4) {
           // Close the upper lid, retaining the fringe and the blush below.
           const skin = ctx.createRadialGradient(x + 3, y + 18, 21, x, y + 22, 86);
           skin.addColorStop(0, '#ffecdf');
           skin.addColorStop(0.85, '#ffeadd');
           skin.addColorStop(1, '#ffe8da');
           path(wipe, skin);
-          if (close < 0.9) {
+          // A lid passes over a full-size iris. Keep its catchlights round
+          // through the blink and carry the lash into the smiling arc.
+          const shut = sat(close / 0.94);
+          const half = 50 - 11 * shut;
+          const edge = y - 1 + 8 * shut;
+          const arch = -81 + (86 + 19 * p.sleep - 29 * happy) * shut;
+          const lid = 'M' + (x - half) + ' ' + (edge + 2) + ' Q' + x + ' '
+            + (edge + arch) + ' ' + (x + half) + ' ' + (edge - 3);
+          if (shut < 1) {
             ctx.save();
             ctx.clip(new Path2D(wipe));
-            pose(x, y + 12, 0, 0, 0, 1, 1 - close, () => draw(original));
+            ctx.clip(new Path2D(lid + ' Q' + x + ' ' + (edge + arch + 140 * (1 - shut)) + ' '
+              + (x - half) + ' ' + (edge + 2) + 'Z'));
+            draw(original);
             ctx.restore();
-          } else {
-            const arch = 19 * p.sleep - 29 * happy + 5;
-            pose(x, y + 7, -0.064, i, 0, 1, 1, () => {
-              path('M' + (x - 39) + ' ' + (y + 7) + ' Q' + x + ' ' + (y + 7 + arch) + ' ' + (x + 39) + ' ' + (y + 5),
-                null, '#341b2b', 8);
-              path('M' + (x + i * 32) + ' ' + (y + 6) + ' l' + i * 12 + ' -8', null, '#341b2b', 5);
-            });
           }
+          ctx.globalAlpha = sat(close * 5);
+          path(lid, null, '#341b2b', 9 - shut);
+          path('M' + (x + i * (half - 6)) + ' ' + (edge - i * 2 - 1) + ' l' + i * 10 + ' -8', null, '#341b2b', 5);
         } else {
           ctx.clip(new Path2D(socket));
           ctx.fillStyle = '#fffbff';
@@ -221,7 +234,7 @@ const Portrait = (() => {
       // Carry the jaw outline across the part that touched the bow.
       path('M252 495Q264 519 345 527Q395 533 444 526Q484 522 518 497', null, '#2d2031', 2.8);
       headMatrix = ctx.getTransform().inverse();
-      pose(357, 79, p.pose.ahoge * 0.30 + 0.038 * sin(3 * p.t), 0, 0, 1, 1, () => draw('tuft'));
+      pose(357, 79, p.pose.ahoge * 0.30 + 0.23 * (p.lag - p.balance) + 0.038 * sin(3 * p.t), 0, 0, 1, 1, () => draw('tuft'));
       eyes();
       const shut = max(p.sleep, p.think, p.key === 'sideeye' ? 1 : 0, p.chew * 0.83, p.pet * 0.8);
       const surprise = p.carry + (p.key === 'aha' ? 1 : 0);
@@ -236,28 +249,43 @@ const Portrait = (() => {
     }
 
     function body() {
-      // Fill beneath moving cuffs with the continuing sleeve, bib and belt.
-      path('M274 545Q392 469 508 518L510 619L570 642L608 678L555 717H269L233 646L255 602Z', '#29324d');
-      path('M306 518Q386 507 488 517L484 657H309Z', '#fff7fd');
-      path('M305 559L331 556L306 645L273 644Z M489 552L460 548L481 645H504Z', '#303857');
-      path('M279 606Q387 626 516 606L510 636Q393 655 284 636Z', '#273450');
-      path('M220 613Q264 636 297 625L321 656L236 666Z M482 619Q508 633 560 642L568 666L480 660Z', '#2e3857');
-      path('M481 633Q500 637 515 651L498 642L485 644Z', '#1d223c');
+      // Continue the belt and apron behind both cuffs. Only the parts
+      // uncovered by the moving hands are visible through the dress cuts.
+      for (const side of [-1, 1]) {
+        pose(394, 610, 0, 0, 0, side, 1, () => {
+          // The sash behind the elbow continues into the existing bow.
+          path('M468 607C492 606 517 595 537 601Q549 609 548 637L582 653L572 674Q536 645 481 641Z',
+            gradient(608, 661, '#ede9f4', '#b5b7d5'), ink, 3);
+          path('M486 627Q522 598 539 610L547 636Q534 650 502 639Z', '#a2a8ca');
+          path('M507 626Q538 628 534 637Q519 635 498 636', '#727da8');
+          path('M424 533Q477 516 489 538Q512 559 506 603Q504 628 536 646Q561 654 590 684L431 703Z',
+            gradient(540, 688, '#273151', '#343f65'), ink, 3);
+          path('M478 620Q508 630 546 648Q513 641 500 675L455 663Z', '#212845');
+          path('M442 557Q472 584 480 608L452 612L426 559Z', '#fff7fc');
+          path('M458 547Q481 577 473 606L448 613L434 550Z', '#2d3659');
+          path('M435 610Q475 608 483 602Q490 612 485 634Q470 639 436 641Z',
+            gradient(610, 640, '#273050', '#37436c'), ink, 2.6);
+          path('M461 641Q471 630 483 634Q499 629 501 649Q513 653 510 666L477 689L451 665Z',
+            gradient(634, 667, '#e4dfed', '#fffafd'), ink, 2.8);
+          path('M469 638Q476 628 490 661L475 651M493 648L501 656L483 654', '#cac3d1');
+          path('M446 640Q467 634 472 638Q484 647 488 675L434 679Z', '#fff9ff', '#9391a0', 1.8);
+        });
+      }
       draw('dress');
     }
 
-    const drawHands = PortraitHands.create(ctx, { path, oval, pose, gradient });
+    const drawHands = PortraitHands.create(ctx, { path, oval, pose, gradient, draw });
 
     function paint() {
       const side = sin(p.headTurn);
-      const rock = p.swing * 0.028 + p.beat * 0.05;
+      const rock = p.swing * 0.028 + p.beat * 0.05 - 0.018 * p.balance;
       const bob = p.waistY - p.sit * 68;
       const dx = p.waistX * 1.7 + p.hem * 0.5;
       const dy = bob * 1.12 + p.sit * 37;
       const tilt = p.tilt * 0.26 + rock;
       const headX = p.headX * 1.25 + 10 * side;
       const headY = dy + (p.headY - p.waistY) * 1.4 + p.sit * 28 + 9 * p.sleep + 4 * p.dirWeight;
-      pose(575, 781, 0.07 * sin(2.7 * p.t) + p.pose.tail * 1.1 - 0.13 * p.pet - 0.11 * p.hello,
+      pose(575, 781, 0.055 * sin(2.7 * p.t) + 0.12 * (p.lag - p.balance) + p.pose.tail * 1.1 - 0.13 * p.pet - 0.11 * p.hello,
         dx * 0.5, dy * 0.43, 1 - max(0, side) * 0.13, 1 - 0.10 * p.sit, () => draw('tail'));
       // Continuous hair under the ribbon even when the skirt and hair
       // swing in opposite directions during a quick change of direction.
@@ -265,7 +293,7 @@ const Portrait = (() => {
         path('M205 457L623 427L665 733L589 752L560 667H242L198 733L173 708Z', '#395384');
       });
       for (const i of [-1, 1]) {
-        const sway = p.hair * 0.0012 + 0.016 * sin(2 * p.t + i);
+        const sway = 0.027 * p.lag + p.hair * 0.0012 + 0.016 * sin(2 * p.t + i);
         pose(i < 0 ? 214 : 580, 435, -sway - i * 0.03 * p.tuck,
           headX * 0.63, headY * 0.68, 1, 1 - p.sit * 0.06, () => draw(i < 0 ? 'hairL' : 'hairR'));
       }

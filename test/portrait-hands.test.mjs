@@ -16,27 +16,55 @@ function driver(fps) {
     if (m.sprite !== sprite) ++serial;
     Motion.step(m, dt, { sprite, act, shows: serial, at: [400, 500], height: 300, walkTravel: 0, held, tilt: 0, mirrored: false });
     const p = Companion.step(state, m, dt, { dir: 1, height: 300, held });
-    return PortraitHands.layout(p);
+    return { ...PortraitHands.layout(p), p };
   };
 }
 
-test('two sweeps pivot at the elbow, with delayed opening and a relaxed return', () => {
+test('the greeting dips, leads with the elbow, softens each swing and relaxes', () => {
   for (const fps of [15, 24, 30, 60, 120]) {
     const tick = driver(fps);
-    const sample = t => frames[Math.round(t * fps)];
-    const frames = Array.from({ length: 3 * fps }, () => tick('hello').arms[1]);
-    assert.ok(sample(0.09).open < 0.12 && sample(0.09).cy < 590);
-    for (let n = Math.ceil(0.54 * fps); n < 2.06 * fps; n++) {
-      const { ex, ey, wx, wy, open } = frames[n];
-      assert.ok(Math.abs(Math.hypot(wx - ex, wy - ey) - 88) < 1.8);
-      assert.ok(open > 0.97);
+    const frames = Array.from({ length: 3 * fps }, () => tick('hello'));
+    const at = t => frames[Math.round(t * fps)];
+    const hand = t => at(t).arms[1];
+    assert.ok(hand(0.15).cy > hand(0).cy + 3 && hand(0.15).open < 0.05);
+    assert.ok(hand(0.34).cy < 580 && hand(0.34).open < 0.5);
+    const first = hand(0.55).cx - hand(0.94).cx;
+    const second = hand(1.25).cx - hand(1.55).cx;
+    assert.ok(first > 68 && first < 95 && second > 35 && second < first * 0.77);
+    assert.ok(hand(0.55).cy - hand(0.94).cy > 12);
+    assert.ok(hand(0.55).ex - hand(0.94).ex < first * 0.4);
+    assert.ok(hand(0.55).angle - hand(0.94).angle > 0.85);
+    assert.ok(at(0.75).p.wrist > at(0.75).p.sweep + 0.21);
+    assert.ok(at(0.55).p.balance > at(0.55).p.lag + 0.3);
+    assert.ok(at(0.94).p.balance < at(0.94).p.lag);
+    assert.ok(at(0.94).arms[0].cy < at(0).arms[0].cy - 4);
+    assert.ok(hand(0.94).open > 0.98 && hand(2.15).open < 0.25);
+    assert.ok(Math.abs(hand(2.8).cx - 502) < 2 && hand(2.8).open < 0.002);
+  }
+});
+
+test('the same greeting stays smooth and on time across desktop frame rates', () => {
+  function track(fps) {
+    const tick = driver(fps);
+    return Array.from({ length: 3 * fps }, () => {
+      const { p, arms } = tick('hello');
+      const { cx, cy } = arms[1];
+      const angle = 0.26 * p.tilt - 0.018 * p.balance;
+      return {
+        x: 1.7 * p.waistX + 0.5 * p.hem + (cx - 397) * Math.cos(angle) - (cy - 656) * Math.sin(angle),
+        y: 1.12 * p.waistY + (cx - 397) * Math.sin(angle) + (cy - 656) * Math.cos(angle),
+      };
+    });
+  }
+  const reference = track(120);
+  const diff = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  for (const fps of [15, 24, 30, 60]) {
+    const frames = track(fps);
+    for (let i = 1; i < frames.length; ++i) {
+      assert.ok(diff(frames[i], frames[i - 1]) * fps < 800);
+      // Allow one frame of timing quantization at the lower refresh rate.
+      assert.ok(diff(frames[i], reference[i * 120 / fps]) < 800 / fps);
     }
-    for (const start of [0.58, 1.37]) {
-      const outer = sample(start), inner = sample(start + 0.40);
-      assert.ok(outer.cx - inner.cx > 68 && Math.abs(outer.ex - inner.ex) < 12);
-      assert.ok(outer.angle - inner.angle > 0.85);
-    }
-    assert.ok(Math.abs(sample(2.8).cx - 502) < 0.3 && sample(2.8).open < 0.002);
   }
 });
 

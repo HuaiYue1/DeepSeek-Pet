@@ -1,5 +1,5 @@
-// Hand rig in the source illustration's coordinate system. The same wrist
-// drives the sleeve, the lace and the palm, even halfway through a gesture.
+// The two cuffs and round palms come from the Q illustration. All anchors
+// and contact points are in that illustration's unscaled coordinates.
 'use strict';
 
 const PortraitHands = (() => {
@@ -9,158 +9,129 @@ const PortraitHands = (() => {
   const ink = '#191a35';
 
   function layout(p) {
-    // Blend the holds rather than switching the wrists to the next object
-    // in one frame when an action is interrupted.
     const total = p.hug + p.eat + p.busy;
     const amount = sat(total);
     const weight = max(0.0001, total);
     const extent = (98 * p.hug + 135 * p.busy + 58 * p.eat) / weight;
     const drop = (37 * p.hug + 7 * (p.busy + p.eat)) / weight;
     const item = p.busy > p.eat && p.busy > p.hug ? 'busy' : p.hug > p.eat ? 'hug' : 'eat';
+    const scoop = 4 * p.hug * (1 - p.hug);
     const squeeze = p.grip * (0.7 + 0.3 * p.pose.breath);
+    // Lift from the lap, catch the weight and settle against the chest.
     const toy = {
       item,
-      x: 397 + 7 * p.look - 3 * p.hug,
-      y: 651 - 153 * p.bite - 9 * p.chew - 5 * p.busy - 38 * p.hug - 5 * squeeze,
-      angle: 0.035 * sin(2.2 * p.t) - 0.065 * p.sleep,
+      x: 397 + 7 * p.look - 3 * p.hug - 7 * scoop,
+      y: 651 - 153 * p.bite - 9 * p.chew - 5 * p.busy - 38 * p.hug
+        + 80 * scoop - 5 * squeeze - 15 * (p.hug - p.grip) - 6 * p.sleep,
+      angle: 0.035 * sin(2.2 * p.t) - 0.065 * p.sleep - 0.12 * scoop,
       size: sat((p[item] - 0.10) / 0.80) * sat((2 * p[item] - total) * 3),
       width: 1 - squeeze * 0.045,
       height: 1 + squeeze * 0.025,
     };
-    // Contact points belong to the moving object, including its roll.
     const arms = [-1, 1].map(side => {
-      const lift = side > 0 ? p.hello : 0;
-      const point = side < 0 ? p.think : 0;
+      const right = side > 0;
+      const x = right ? 502 : 289, y = right ? 608 : 611;
+      const point = right ? 0 : p.think;
       const spread = max(p.stretch, p.tuck, p.carry);
-      const x = side < 0 ? 287 : 502;
-      let cx = x + side * (spread * 36 + p.swing * 19) + 66 * point;
-      let cy = 610 - 67 * spread - side * p.swing * 26 - 76 * point
+      const breath = 1.5 * p.pose.breath + sin(2.1 * p.t + side);
+      let cx = x + side * (spread * 36 + p.swing * 19 - 0.6 * breath) + 63 * point;
+      let cy = y - 67 * spread - side * p.swing * 26 - 76 * point - breath
         - 31 * (p.joy + p.pet) + side * 33 * p.beat;
-      let angle = -0.87 + 0.65 * spread + 0.45 * point;
-      const ex = mix(x + side * (31 + 12 * spread), 570 + 5 * p.sweep, lift);
-      const ey = mix(620 - spread * 19, 604 + 2.5 * p.sweep, lift);
-      // Circular arc at constant radius, followed by a softer wrist turn.
-      const forearm = 0.275 + 0.35 * p.sweep;
-      const palm = forearm + 0.29 * p.wrist;
-      const wristX = ex + 88 * sin(forearm);
-      const wristY = ey - 88 * cos(forearm);
-      angle = mix(angle, palm, lift);
-      cx = mix(cx, wristX + 28 * sin(palm), lift) + 46 * lift * (1 - lift);
-      cy = mix(cy, wristY - 28 * cos(palm), lift);
+      let angle = 0.72 * spread + 0.45 * point - side * 0.19 * p.swing;
+      // The elbow rises on a shorter arc. The hand leads on the way up,
+      // drifts inward on the return and follows through at the wrist.
+      const lift = right ? p.hello : 0;
+      const reach = 4 * lift * (1 - lift);
+      const ex = x + side * (24 + 11 * spread) + lift * (24 + 12 * p.sweep);
+      const ey = 613 - spread * 21 - lift * (22 + 6 * p.wrist);
+      if (right) {
+        const sweep = 0.33 + 0.43 * p.sweep;
+        const cap = 0.47 + 0.53 * p.wrist;
+        const tx = ex + 65 * sin(sweep) + 24 * sin(cap);
+        const ty = ey - 65 * cos(sweep) - 24 * cos(cap);
+        cx = mix(cx, tx, lift) + 19 * reach + 35 * (lift - p.balance) - 8 * p.prep;
+        cy = mix(cy, ty, lift) + 9 * p.prep + 4 * reach;
+        angle += lift * (1.44 + 0.5 * p.wrist + 0.16 * p.sweep);
+      } else {
+        // Keep the free hand alive, tucked in near the waist.
+        cx += 8 * p.balance + 3 * p.prep;
+        cy -= 13 * p.balance - 3 * p.lag;
+        angle += 0.14 * p.lag;
+      }
+      // Project the contact points using the toy's rotation and compression.
       const localX = side * extent * toy.width;
       const localY = drop * toy.height;
-      cx = mix(cx, toy.x + localX * cos(toy.angle) - localY * sin(toy.angle), amount);
-      cy = mix(cy, toy.y + localX * sin(toy.angle) + localY * cos(toy.angle), amount);
-      angle = mix(angle, -1.31 - 0.16 * p.hug + side * toy.angle + p.bite * 0.57, amount);
-      const open = side > 0 ? p.open * (1 - amount) : 0;
-      const reach = 23 + 5 * open;
+      cx = mix(cx, toy.x + localX * cos(toy.angle) - localY * sin(toy.angle), amount) + side * scoop * 10;
+      cy = mix(cy, toy.y + localX * sin(toy.angle) + localY * cos(toy.angle), amount) + scoop * 19;
+      angle = mix(angle, -0.17 + side * toy.angle + p.bite * 0.89, amount);
+      const open = right ? p.open * (1 - amount) : 0;
       return {
-        side, x, ex, ey, cx, cy, angle, open,
-        wx: cx - side * reach * sin(angle), wy: cy + reach * cos(angle),
+        side, x, y, ex, ey, cx, cy, angle, open,
+        wx: cx + side * 22 * cos(angle + 0.38), wy: cy + 22 * sin(angle + 0.38),
         grasp: max(p.grip * p.hug, p.eat, p.busy) * (1 - open),
       };
     });
     return { toy, arms };
   }
 
-  function create(ctx, { path, oval, pose, gradient }) {
+  function create(ctx, { path, oval, pose, gradient, draw }) {
     const line = (d, color, width) => path(d, null, color, width);
-    function local(x, y, angle, w, h, draw) {
-      pose(0, 0, angle, x, y, w, h, draw);
+    function local(x, y, angle, w, h, paint) {
+      pose(0, 0, angle, x, y, w, h, paint);
     }
+
+    // One soft sleeve outline, without a joint drawn across the elbow.
+    // The source cuffs hide the far edge of the fold.
     function sleeve({ x, side, ex, ey, wx, wy }) {
-      // Short puffed upper sleeve. Both sections pivot around the same seam.
-      const start = x + side * 5;
-      const length = hypot(ex - start, ey - 571);
-      local(start, 571, atan2(ey - 571, ex - start), 1, side, () => {
-        const d = 'M0 0H' + length;
-        line(d, ink, 75);
-        line(d, gradient(-36, 33, '#404d77', '#232640'), 69);
-        path('M-24 -18Q-16 -39 12 -30Q-1 -30 -12 -24L-4 -18Q-13 -23 -24 -18', '#536394');
-        path('M-20 4Q-5 13 3 30L23 31Q10 28 -20 4', '#242944');
-        path('M-12 8Q-4 15 20 19L3 20Z', '#44517f');
-        path('M5 29Q29 21 41 10Q39 23 27 31', '#1f223b');
-        line('M' + (length - 15) + ' -21q12 4 15 16', '#222741', 3);
-      });
-      const h = hypot(wx - ex, wy - ey);
-      local(wx, wy, atan2(wx - ex, ey - wy), 1, 1, () => {
-        const d = 'M0 0V' + h;
-        line(d, ink, 68);
-        const cloth = ctx.createLinearGradient(-31, 0, 32, 0);
-        for (const [k, c] of [[0, '#293353'], [0.35, '#3e4b74'], [0.87, '#272d51'], [1, '#222542']]) {
-          cloth.addColorStop(k, c);
-        }
-        line(d, cloth, 62);
-        if (h > 35) {
-          ctx.globalAlpha = sat((h - 35) / 16);
-          path('M-30 21Q-32 33 -28 50L-26 56Q-25 49 -12 38L-26 44Q-16 31 0 34Z', '#536292');
-          path('M-31 24Q-12 45 31 31L29 39Q6 46 -31 24', '#232644');
-          path('M23 16Q33 26 18 ' + (h + 12) + 'L29 ' + h + 'L30 13Z', '#212540');
-          path('M-26 ' + (h + 5) + 'q10 32 45 12q-24 7 -45 -12', '#222441');
-        }
+      const ax = x + 6 * side, ay = 570;
+      const distance = hypot(wx - ax, wy - ay);
+      const rot = atan2(wy - ay, wx - ax);
+      const bow = min(47, max(0, ((ey - ay) * cos(rot) - (ex - ax) * sin(rot)) * side));
+      local(ax, ay, rot, 1, side, () => {
+        const d = distance, mid = d * 0.60;
+        const shape = 'M-23 -5Q-21 -28 5 -27Q' + mid + ' ' + (1.44 * bow - 31) + ' ' + d
+          + ' -31L' + d + ' 31Q' + (mid + 4) + ' ' + (bow * 1.84 + 39) + ' -12 22Q-25 13 -23 -5Z';
+        path(shape, gradient(-18, bow + 34, '#354064', '#20263f'), ink, 3);
+        ctx.save();
+        ctx.clip(new Path2D(shape));
+        path('M-10 -26Q' + mid + ' ' + (1.44 * bow - 11) + ' ' + d + ' -27L' + d
+          + ' -11Q' + mid + ' ' + (1.54 * bow - 3) + ' -10 -26', '#435080');
+        line('M10 17Q' + (mid - 6) + ' ' + (1.9 * bow + 19) + ' ' + d + ' 13', '#212843', 5);
+        ctx.restore();
       });
     }
 
-    function cuff() {
-      // Piped navy band and the tiny four-point gold embroidery on the dress.
-      path('M-36 3Q-39 19 -33 32Q1 50 34 31Q40 19 36 1Z',
-        gradient(6, 41, '#1c213d', '#394267'), ink, 3.4);
-      line('M-34 11Q-4 31 35 10M-33 28Q1 45 33 27', '#c9aa82', 1.9);
-      path('M-7 29Q-1 28 0 21Q2 28 8 29Q2 30 0 36Q-1 31 -7 29Z', '#efcc92');
-      for (const i of [-1, 1]) {
-        oval(15 * i, 27, 1.9, 1.9, '#e8c896');
-        line('M' + 22 * i + ' 25q' + 5 * i + ' -1 ' + 5 * i + ' -6', '#d2ac80', 2);
+    function hand(a) {
+      // Use the actual texture even while waving. Keep the cream highlight
+      // and pink underside facing the light as the cuff rotates underneath.
+      const { x, y, cx, cy, side, angle, open, grasp } = a;
+      const scaleX = 1 + 0.038 * open - 0.036 * grasp;
+      const scaleY = 1 + 0.048 * open + 0.019 * grasp;
+      pose(x, y, side * angle, cx - x, cy - y, scaleX, scaleY,
+        () => draw(side > 0 ? 'handR' : 'handL'));
+      if (open > 0.001) {
+        local(cx, cy, angle - 1.25, scaleX, scaleY, () => {
+          // Rounded, joined fingertips. No long fingers or hard knuckle lines.
+          ctx.globalAlpha = sat(open * 1.7);
+          const f = open;
+          const skin = gradient(-30, 25, '#ffefe3', '#ffe8da');
+          const crest = 'M-26 8C-29 1 ' + (-32 - 8 * f) + ' -8 ' + (-26 - 8 * f) + ' -13'
+            + 'Q' + (-26 - 4 * f) + ' -17 -23 -14'
+            + 'C-22 -23 -18 ' + (-26 - 12 * f) + ' -9 ' + (-25 - 6 * f)
+            + 'Q-3 ' + (-30 - 12 * f) + ' 6 ' + (-26 - 5 * f)
+            + 'Q17 ' + (-26 - 8 * f) + ' 20 -19Q29 -16 27 1Q26 23 4 26Q-16 29 -26 8Z';
+          path(crest, skin, '#432934', 2.8);
+          path('M-23 8Q-10 23 11 17Q22 13 25 5Q19 26 1 25Q-15 25 -23 8', '#f4b5ad');
+          ctx.globalAlpha = open * 0.74;
+          path('M-20 -12Q-15 -8 -15 -2Q-18 -10 -24 -10M-10 -30L-8 -23L-6 -30M4 -30L6 -23L7 -30', '#e9a198');
+        });
       }
-      path('M-34 6Q-45 0 -36 -12Q-30 -25 -17 -17Q-6 -26 4 -18Q14 -27 24 -16Q41 -20 40 -5Q46 6 34 10Z',
-        gradient(-19, 4, '#fffbff', '#b3adc6'), '#302439', 2.8);
-    }
-
-    function frill() {
-      path('M-38 -4Q-29 4 -21 -2Q-13 -5 -10 4Q0 -1 6 5Q13 0 22 1Q25 -8 37 -6'
-        + 'L34 10Q31 15 19 13Q11 20 2 17Q-10 20 -17 14Q-27 17 -34 10Z',
-      gradient(-3, 17, '#f5eff8', '#fffaff'), '#51435f', 2.4);
-      path('M-35 2L-26 12L-32 9Z M-21 0L-16 14L-22 9Z M-9 5L-3 17L-10 14Z M9 5L9 15L14 7Z M26 0L20 12L27 8Z', '#d5ccdc');
-    }
-
-    // Corresponding landmarks on the relaxed fist, the open palm and the
-    // back of the gripping hand. Fingers extend without changing layers.
-    function palm({ open: o, grasp: g }) {
-      const at = (a, b, c) => a + o * (b - a) + g * (c - a);
-      const pt = (x, y, a, b, u, v) => at(x, a, u) + ' ' + at(y, b, v) + ' ';
-      const d = 'M-15 6C' + pt(-13, -8, -14, -10, -12, -9) + pt(-27, -10, -24, -13, -22, -11) + pt(-26, -25, -29, -24, -23, -25)
-        // Thumb rotates behind the toy when she cups its belly.
-        + 'C' + pt(-31, -35, -36, -33, -24, -31) + pt(-26, -43, -46, -39, -24, -33) + pt(-22, -42, -40, -45, -24, -37)
-        + 'Q' + pt(-22, -42, -34, -51, -24, -39) + pt(-22, -42, -22, -37, -23, -40)
-        // Four fingertips. The valleys stay above the first knuckles.
-        + 'C' + pt(-23, -50, -25, -47, -22, -50) + pt(-13, -55, -38, -71, -11, -53) + pt(-11, -48, -28, -74, -11, -43)
-        + 'Q' + pt(-11, -47, -21, -77, -11, -41) + pt(-11, -46, -12, -47, -11, -38)
-        + 'Q' + pt(-11, -45, -9, -43, -11, -38) + pt(-11, -47, -10, -53, -11, -48)
-        + 'C' + pt(-11, -58, -12, -65, -11, -61) + pt(3, -58, -11, -84, 2, -62) + pt(3, -49, -2, -84, 2, -51)
-        + 'Q' + pt(3, -47, 6, -84, 2, -49) + pt(3, -45, 4, -50, 2, -38)
-        + 'Q' + pt(3, -44, 5, -44, 2, -42) + pt(3, -48, 9, -53, 2, -52)
-        + 'C' + pt(4, -58, 13, -66, 2, -65) + pt(17, -55, 16, -81, 16, -66) + pt(17, -45, 25, -77, 16, -53)
-        + 'Q' + pt(17, -44, 32, -74, 16, -48) + pt(17, -42, 19, -44, 16, -39)
-        + 'Q' + pt(17, -41, 18, -40, 16, -39) + pt(17, -43, 23, -45, 16, -49)
-        + 'C' + pt(20, -49, 36, -63, 17, -61) + pt(29, -44, 49, -58, 29, -60) + pt(28, -34, 40, -43, 29, -48)
-        + 'Q' + pt(28, -19, 31, -31, 30, -27) + pt(21, -13, 25, -19, 23, -17)
-        + 'Q' + pt(13, -6, 14, -8, 16, -10) + '15 6Z';
-      path(d, gradient(-50, 0, '#ffede1', '#ffddd1'), '#502c40', 3);
-      ctx.save();
-      ctx.clip(new Path2D(d));
-      path('M-33 -24Q-10 2 24 -18L28 4H-26Z', '#f5b3ac');
-      path('M-16 -9Q-7 -3 11 -6L15 7H-19Z', '#ffd3c4');
-      ctx.globalAlpha = o;
-      path('M-27 -36Q-8 -34 -8 -15Q-15 -30 -27 -36M-12 -39Q8 -38 16 -27Q8 -34 -12 -39', '#f8b7aa');
-      oval(-16, -23, 6, 4, '#ffcfbd');
-      ctx.globalAlpha = sat(1 - o);
-      for (const [x, y] of [[-11, -46],[3, -45],[17, -42]]) {
-        const start = mix(y, -40, g);
-        line('M' + x + ' ' + start + 'q-1 5 1 ' + (9 + 5 * g), '#c77d77', 2.3);
+      if (grasp > 0.001) {
+        local(cx, cy, side * (angle + 0.12), side, 1, () => {
+          ctx.globalAlpha = 0.76 * grasp;
+          path('M-26 -7Q-20 -4 -11 -4Q-20 -2 -26 -4 M-26 3Q-20 6 -13 6Q-18 8 -26 6', '#d2807a');
+        });
       }
-      ctx.globalAlpha = sat(1 - o - g);
-      path('M-29 -24Q-26 -41 -16 -41Q-1 -41 -2 -35Q-3 -30 -14 -29Q-15 -24 -18 -22',
-        '#ffe7d8', '#cd8983', 2.0);
-      ctx.restore();
     }
 
     function whale(sleep) {
@@ -214,8 +185,10 @@ const PortraitHands = (() => {
 
     function prop({ item, x, y, angle, size, width, height }, p) {
       if (size < 0.01) return;
-      local(x, y, angle, size * width, size * height, () => {
+      const scale = item === 'hug' ? 0.84 + 0.16 * size : size;
+      local(x, y, angle, scale * width, scale * height, () => {
         if (item === 'hug') {
+          ctx.globalAlpha = size * size * (3 - 2 * size);
           whale(p.sleep);
         } else if (item === 'eat') {
           oval(0, 0, 59, 61, gradient(-57, 52, '#ffe699', '#d59346'), '#773d2d', 4);
@@ -235,13 +208,7 @@ const PortraitHands = (() => {
       const { arms, toy } = layout(p);
       arms.forEach(sleeve);
       prop(toy, p);
-      for (const a of arms) {
-        local(a.wx, a.wy, a.side * a.angle, a.side, 1, () => {
-          cuff();
-          palm(a);
-          frill();
-        });
-      }
+      arms.forEach(hand);
     };
   }
 

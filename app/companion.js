@@ -71,6 +71,20 @@ const Companion = (() => {
     if (c.age >= 0.31) s.close = null;
   }
 
+  // Hand-drawn timing. Ease through unequal arcs, with a smaller second
+  // wave and a short outward settle before lowering the arm.
+  const beats = [[0.21, 0], [0.50, 1], [0.88, -0.97], [1.19, 0.72],
+    [1.46, -0.62], [1.72, 0.28], [2.08, 0]];
+  function greetingArc(t) {
+    for (let n = 1; n < beats.length; ++n) {
+      const [t1, b] = beats[n];
+      if (t > t1) continue;
+      const [t0, a] = beats[n - 1];
+      return mix(a, b, ease((t - t0) / (t1 - t0)));
+    }
+    return 0;
+  }
+
   const absSpeed = j => Math.abs(j?.v || 0);
   function step(s, m, dt, input) {
     // A critically damped response for each joint. Keep the velocity on
@@ -106,26 +120,31 @@ const Companion = (() => {
     const sit = follow('sit', perching ? 1 : 0, perching ? 9 : 14);
     const sleep = follow('sleep', +asleep, 6);
     const pet = follow('pet', input.pat ? 1 : 0, 15);
-    const hug = follow('hug', perching && (asleep || actT > 0.3) ? 1 : 0, 10);
+    const hug = follow('hug', perching && (asleep || actT > 0.3) ? 1 : 0, perching ? 7.5 : 10);
     const carry = follow('carry', +!!held, 20);
     const fall = follow('fall', +!!falling, 25);
-    // Raise the elbow first. Turn the palm out as it clears the sleeve,
-    // then wave twice and settle. An interrupted gesture retains velocity.
+    // Load the weight, reach out and recover. On interruption the same
+    // filters carry each part's velocity into the next action.
     const waving = key === 'hello' && !held && !falling;
-    const hello = follow('wave', +(waving && age < 2.12), waving ? 14 : 11);
-    const open = follow('open', +(waving && age > 0.10 && age < 2.07), 16);
-    const cycle = (age - 0.34) / 0.79;
-    const arc = pulse(age, 0.24, 0.51, 1.69, 2.1) * sin(2 * PI * cycle);
-    const sweep = follow('sweep', waving ? arc : 0, waving ? 32 : 12);
-    const wrist = follow('wrist', sweep, 19);
-    const grip = follow('grip', hug > 0.56 ? 1 : 0, 14);
+    const greet = (a, b, c, d) => waving ? pulse(age, a, b, c, d) : 0;
+    const prep = follow('prep', greet(0, 0.10, 0.12, 0.28), 32);
+    const hello = follow('wave', greet(0.11, 0.44, 1.82, 2.30), waving ? 28 : 10);
+    const open = follow('open', greet(0.19, 0.44, 1.78, 2.12), 23);
+    const sweep = follow('sweep', waving ? greetingArc(age) : 0, waving ? 32 : 13);
+    const wrist = follow('wrist', sweep, 23);
+    const balance = follow('balance', hello - 0.54 * prep + 0.40 * sweep, 14);
+    const lag = follow('lag', balance, 13);
+    const bounce = follow('bounce', 11 * prep - 11 * greet(0.17, 0.40, 0.43, 0.74)
+      - 6 * greet(0.83, 1.09, 1.15, 1.44) + 6 * greet(1.94, 2.21, 2.24, 2.46), 25);
+    const smileEyes = follow('greetEyes', greet(0.67, 0.76, 0.96, 1.08), 45);
+    const grip = follow('grip', ease((hug - 0.38) / 0.59), 14);
     const eat = follow('eat', +(key === 'eat' && age < 2.64), 13);
     const bite = follow('bite', key === 'eat' ? pulse(age, 0.30, 0.90, 1.71, 2.28) : 0, key === 'eat' ? 32 : 16);
     const chew = (1 - cos((age - 0.96) * 15)) * 0.5 * pulse(age, 0.89, 1.08, 2, 2.4) * eat;
     const think = follow('think', +(key === 'think'));
     const busy = follow('busy', +(key === 'busy'));
     const joy = follow('joy', +smile, 16);
-    const blink = Math.max(pose.blink, pet, sleep, joy * 0.99);
+    const blink = Math.max(pose.blink, smileEyes, pet, sleep, joy * 0.99);
     const dance = follow('dance', +(act === 'dance'));
     const beat = sin(7.3 * t) * dance;
     const stretch = follow('stretch', Math.max(pose.reach, 0));
@@ -151,17 +170,17 @@ const Companion = (() => {
     const airborne = follow('bob', stepHeight, run ? 50 : 36);
     const swing = follow('swing', clamp((r.x - l.x - 14) / 68, -1, 1) * dirWeight, 29);
     const lean = follow('lean', walking ? dir * (run ? 0.164 : 0.07) : 0, 12);
-    const waistX = beat * 13 + 2.2 * sin(1.45 * t) + 0.12 * (l.up - r.up) + busy * 3 * sin(34 * t);
-    const waistY = 68 * sit + squat - (run ? 12 : 6) * airborne + 4 * sin(t * 12) * pet + 4 * pet
+    const waistX = -6 * balance + beat * 13 + 2.2 * sin(1.45 * t) + 0.12 * (l.up - r.up) + busy * 3 * sin(34 * t);
+    const waistY = 68 * sit + bounce + squat - (run ? 12 : 6) * airborne + 4 * sin(t * 12) * pet + 4 * pet
       - pose.breath * 1.6 - 6 * stretch + 2 * chew - 6 * beat ** 2;
-    const tilt = -lean - 0.11 * beat - 0.07 * look - 0.03 * sin(t * 1.8) + tap * 0.16 * dir;
-    const headTilt = pose.head - 0.08 * look - 0.14 * pet + 0.17 * sleep - 0.08 * hello
+    const tilt = -0.055 * balance - lean - 0.11 * beat - 0.07 * look - 0.03 * sin(t * 1.8) + tap * 0.16 * dir;
+    const headTilt = pose.head - 0.08 * look - 0.14 * pet + 0.17 * sleep - 0.135 * lag + 0.045 * sweep
       + 0.09 * think + 0.025 * sin(t * 1.66) + lean * 0.36;
-    const headX = waistX - 64 * tilt + 5 * look + 3 * sin(1.5 * t);
-    const headY = waistY + 8 * sleep + 5 * focus + 2 * chew + 2 * pet - 3 * stretch - 1.2 * pose.breath;
+    const headX = waistX - 64 * tilt - 5 * lag + 5 * look + 3 * sin(1.5 * t);
+    const headY = waistY + 8 * sleep + 5 * focus + 2 * chew + 2 * pet + 3 * grip + 4 * (balance - lag) - 3 * stretch - 1.2 * pose.breath;
     const wind = follow('wind', -dirWeight * dir * (run ? 36 : 21) - 13 * turn, 10);
-    const hair = wind + pose.hair[0] * 0.38 + sin(2.4 * t) * 5;
-    const hem = 0.36 * pose.skirt[0] - 12 * lean + 4 * swing + beat * 5;
+    const hair = wind + 52 * (balance - lag) + pose.hair[0] * 0.38 + sin(2.4 * t) * 5;
+    const hem = 7 * (balance - lag) + 0.36 * pose.skirt[0] - 12 * lean + 4 * swing + beat * 5;
     const tail = follow('tail', 1.18 - 2.4 * ease((turn - 0.26) / 0.91), 11);
     const feet = s.feet.map((f, i) => {
       const side = i ? 1 : -1;
@@ -174,10 +193,10 @@ const Companion = (() => {
     });
     return {
       t, key, age, turn, headTurn, headTilt, waistX, waistY, tilt, headX, headY, feet, hair, hem, tail, swing,
-      sit, sleep, hug, carry, fall, beat, hello, open, sweep, wrist, grip, eat, think, chew, bite, busy, pet, stretch, tap, joy,
+      sit, sleep, hug, carry, fall, beat, hello, prep, open, sweep, wrist, balance, lag, smileEyes, grip, eat, think, chew, bite, busy, pet, stretch, tap, joy,
       rise: 58 * flight, tuck, look, focus, glanceX, glanceY, blink, wind, dirWeight, pose, run,
-      active: !!s.close || s.jump < 1 || pointing || walking || falling || landed < 0.5
-        || ['sit', 'sleep', 'pat', 'pet', 'turn', 'yaw', 'reach', 'hug', 'wave', 'open', 'sweep', 'wrist', 'grip', 'eyes', 'look', 'busy', 'eat', 'bite', 'joy', 'carry'].some(k => absSpeed(s.joints[k]) > 0.12),
+      active: (waving && age < 2.65) || !!s.close || s.jump < 1 || pointing || walking || falling || landed < 0.5
+        || ['sit', 'sleep', 'pat', 'pet', 'turn', 'yaw', 'reach', 'hug', 'wave', 'prep', 'open', 'sweep', 'wrist', 'balance', 'lag', 'bounce', 'greetEyes', 'grip', 'eyes', 'look', 'busy', 'eat', 'bite', 'joy', 'carry'].some(k => absSpeed(s.joints[k]) > 0.12),
     };
   }
 
