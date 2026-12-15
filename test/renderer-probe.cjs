@@ -49,12 +49,46 @@ app.whenReady().then(async () => {
         const part = art[name];
         return part.canvas.getContext('2d').getImageData(x - part.x, y - part.y, 1, 1).data[3];
       };
-      for (const [key, x, y] of [['head',425,64], ['dress',376,703], ['handL',286,609], ['handR',502,610], ['tail',858,626]]) {
+      for (const [key, x, y] of [['head',425,64], ['dress',376,703], ['tail',858,626]]) {
         if (alpha(key, x, y) < 250) throw Error('missing detail ' + key);
       }
       for (const [key, x, y] of [['head',60,108], ['hairL',105,565], ['hairR',728,532], ['dress',286,609], ['dress',502,610]]) {
         if (alpha(key, x, y) > 3) throw Error('unexpected opaque texture ' + key);
       }
+      // Sample inside the extended middle fingertip (up past the old fist),
+      // then check the two hands wrap in front of the whale and not its eyes.
+      const probe = document.createElement('canvas');
+      const model = Portrait.create(probe, ref);
+      const motionTest = Motion.create(() => 0.5);
+      const tick = (sprite, act, frames) => {
+        let pose;
+        for (let j = 0; j < frames; j++) {
+          Motion.step(motionTest, 1/24, {
+            at: [0,0], walkTravel: 0, shows: sprite === 'hello' ? 1 : 2,
+            height: 300, sprite, act, held: false, tilt: 0, mirrored: false
+          });
+          pose = model.render(motionTest, 1/24, { dir: -1, width: 204, height: 300, travel: 0 });
+        }
+        const tilt = 0.26 * pose.tilt;
+        const pixel = (x, y) => {
+          const scale = probe.height / 1.24 / 957;
+          const u = 397 + 1.7 * pose.waistX + 0.5 * pose.hem + (x-397)*Math.cos(tilt) - (y-656)*Math.sin(tilt);
+          const v = 656 + (pose.waistY - 68 * pose.sit)*1.12 + 37 * pose.sit + (x-397)*Math.sin(tilt) + (y-656)*Math.cos(tilt);
+          return probe.getContext('2d').getImageData(Math.floor(probe.width/2 + scale*(u-412)), Math.floor(scale*(957*1.18-895+v)), 1, 1).data;
+        };
+        return { ...PortraitHands.layout(pose), pixel };
+      };
+      const skin = ([r,g,b,a]) => r > 209 && r > b && g > 152 && a > 240;
+      const wave = tick('hello', '', 15);
+      const a = wave.arms[1];
+      if (!skin(wave.pixel(a.wx + 68*Math.sin(a.angle) - 3*Math.cos(a.angle),
+                           a.wy - 68*Math.cos(a.angle) - 3*Math.sin(a.angle)))) throw Error('missing raised finger');
+      const hug = tick('idle', 'sit', 40);
+      for (const arm of hug.arms) {
+        if (!skin(hug.pixel(arm.cx, arm.cy))) throw Error('grip hidden behind whale');
+      }
+      const blue = hug.pixel(hug.toy.x - 20, hug.toy.y - 30);
+      if (blue[2] - blue[0] < 40) throw Error('missing whale');
     }
     const names = Object.keys(states);
     for (const state of names) {

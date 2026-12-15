@@ -109,9 +109,18 @@ const Companion = (() => {
     const hug = follow('hug', perching && (asleep || actT > 0.3) ? 1 : 0, 10);
     const carry = follow('carry', +!!held, 20);
     const fall = follow('fall', +!!falling, 25);
-    const hello = follow('wave', +(key === 'hello' && age < 2.38), 13);
+    // Raise the elbow first. Turn the palm out as it clears the sleeve,
+    // then wave twice and settle. An interrupted gesture retains velocity.
+    const waving = key === 'hello' && !held && !falling;
+    const hello = follow('wave', +(waving && age < 2.12), waving ? 14 : 11);
+    const open = follow('open', +(waving && age > 0.10 && age < 2.07), 16);
+    const cycle = (age - 0.34) / 0.79;
+    const arc = pulse(age, 0.24, 0.51, 1.69, 2.1) * sin(2 * PI * cycle);
+    const sweep = follow('sweep', waving ? arc : 0, waving ? 32 : 12);
+    const wrist = follow('wrist', sweep, 19);
+    const grip = follow('grip', hug > 0.56 ? 1 : 0, 14);
     const eat = follow('eat', +(key === 'eat' && age < 2.64), 13);
-    const bite = pulse(age, 0.35, 0.95, 1.76, 2.33) * eat;
+    const bite = follow('bite', key === 'eat' ? pulse(age, 0.30, 0.90, 1.71, 2.28) : 0, key === 'eat' ? 32 : 16);
     const chew = (1 - cos((age - 0.96) * 15)) * 0.5 * pulse(age, 0.89, 1.08, 2, 2.4) * eat;
     const think = follow('think', +(key === 'think'));
     const busy = follow('busy', +(key === 'busy'));
@@ -165,10 +174,10 @@ const Companion = (() => {
     });
     return {
       t, key, age, turn, headTurn, headTilt, waistX, waistY, tilt, headX, headY, feet, hair, hem, tail, swing,
-      sit, sleep, hug, carry, fall, beat, hello, eat, think, chew, bite, busy, pet, stretch, tap, joy,
+      sit, sleep, hug, carry, fall, beat, hello, open, sweep, wrist, grip, eat, think, chew, bite, busy, pet, stretch, tap, joy,
       rise: 58 * flight, tuck, look, focus, glanceX, glanceY, blink, wind, dirWeight, pose, run,
       active: !!s.close || s.jump < 1 || pointing || walking || falling || landed < 0.5
-        || ['sit', 'sleep', 'pat', 'pet', 'turn', 'yaw', 'reach', 'hug', 'wave', 'eyes', 'look', 'busy', 'eat', 'joy', 'carry'].some(k => absSpeed(s.joints[k]) > 0.12),
+        || ['sit', 'sleep', 'pat', 'pet', 'turn', 'yaw', 'reach', 'hug', 'wave', 'open', 'sweep', 'wrist', 'grip', 'eyes', 'look', 'busy', 'eat', 'bite', 'joy', 'carry'].some(k => absSpeed(s.joints[k]) > 0.12),
     };
   }
 

@@ -8,7 +8,6 @@ const Portrait = (() => {
   const PAD = 1.70;
   const { sin, cos, abs, max, min, PI } = Math;
   const sat = x => max(0, min(1, x));
-  const mix = (a, b, t) => a + (b - a) * t;
   const ink = '#16152d';
 
   function surface(w, h) {
@@ -55,9 +54,9 @@ const Portrait = (() => {
 
   const crown = 'M183 0H381L373 60Q368 84 355 94Q354 71 343 59L282 48L194 108Z';
   const left = 'M290 539Q260 561 242 592L232 631Q248 650 230 658L188 707L166 728Q161 764 224 806L285 836';
-  const hands = [
+  const handCutouts = [
     'M231 610Q237 582 265 581Q297 575 313 594Q327 617 310 636Q290 665 256 658Q223 650 231 610Z',
-    'M474 600Q486 571 526 582Q556 584 566 621Q564 655 527 657Q493 651 478 633Q468 620 474 600Z',
+    'M472 600Q486 570 524 578Q563 583 570 621Q569 662 527 660Q493 657 475 634Q467 620 472 600Z',
   ];
 
   function layers(image) {
@@ -109,9 +108,7 @@ const Portrait = (() => {
       [], g => fill(g, 'M420 465L641 382Q708 407 713 463L691 520L661 702L642 744L555 727L492 625Z', '#395184'));
     part('dress', 153, 485, 513, 381,
       left + ' Q326 848 373 850Q408 857 440 851Q492 850 530 839L562 826Q650 785 656 723L633 707L615 668L572 635L552 586L510 539L507 513L443 525L394 530L293 518Z',
-      hands);
-    part('handL', 220, 566, 110, 104, hands[0]);
-    part('handR', 463, 565, 120, 106, hands[1]);
+      handCutouts);
     part('shoeL', 275, 797, 111, 105,
       'M283 834Q317 844 376 851L379 905H275Z', [], g => fill(g, 'M285 843L293 804L369 810L374 865L293 863Z', '#222743'));
     part('shoeR', 425, 797, 110, 105,
@@ -238,73 +235,18 @@ const Portrait = (() => {
       }
     }
 
-    function prop(item, x, y, scale) {
-      if (scale < 0.01) return;
-      pose(0, 0, 0.046 * sin(2.2 * p.t), x, y, scale, scale, () => {
-        if (item === 'hug') {
-          path('M51 -18Q99 9 112 -26Q82 -27 74 -66Q107 -69 119 -46Q130 -73 166 -68Q161 -28 130 -25Q116 37 64 40Z', '#394b81', ink, 4);
-          oval(0, 0, 107, 75, gradient(-73, 70, '#73bcff', '#335497'), ink, 4);
-          path('M-99 21Q-73 4 -25 27Q45 51 97 23Q80 72 0 72Q-71 69 -99 21Z', '#edf7ff');
-          oval(-57, -4, 8, 10, ink);
-          oval(-60, -7, 3, 3, '#fff');
-          oval(-70, 11, 13, 5, '#ffacaa');
-          path('M-35 -48Q-8 -69 25 -53', null, '#b9e7ff', 6);
-          path('M7 6Q18 51 51 44Q64 40 36 14', '#416fc2', ink, 4);
-        } else if (item === 'eat') {
-          oval(0, 0, 59, 61, gradient(-57, 52, '#ffe699', '#d59346'), '#773d2d', 4);
-          oval(0, -1, 47, 48, gradient(-47, 46, '#fbb34a', '#ffeaaa'), '#fff2bf', 4);
-          path('M-28 -20H28M0 -20V26', null, '#a9692d', 12);
-        } else {
-          path('M-127 -54H127Q139 -54 139 -43V43Q139 54 127 54H-127Q-139 54 -139 43V-43Q-139 -54 -127 -54Z', '#fffaff', ink, 5);
-          ctx.fillStyle = '#29335e';
-          ctx.font = 'bold 38px "Noto Sans CJK SC", sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText('服务器繁忙', 0, 14);
-        }
-      });
-    }
-
     function body() {
       // Fill beneath moving cuffs with the continuing sleeve, bib and belt.
-      path('M268 542Q392 469 513 518L566 632L608 678L555 717H269L233 631Z', '#29324d');
+      path('M274 545Q392 469 508 518L510 619L570 642L608 678L555 717H269L233 646L255 602Z', '#29324d');
       path('M306 518Q386 507 488 517L484 657H309Z', '#fff7fd');
-      path('M305 559L331 556L306 645L273 644Z M489 552L460 548L481 645H521Z', '#303857');
+      path('M305 559L331 556L306 645L273 644Z M489 552L460 548L481 645H504Z', '#303857');
       path('M279 606Q387 626 516 606L510 636Q393 655 284 636Z', '#273450');
-      for (const i of [-1, 1]) {
-        oval(399 + 130 * i, 616, 46, 45, '#293251', ink);
-        oval(399 + 127 * i, 611, 41, 40, '#303a5e');
-      }
+      path('M220 613Q264 636 297 625L321 656L236 666Z M482 619Q508 633 560 642L568 666L480 660Z', '#2e3857');
+      path('M481 633Q500 637 515 651L498 642L485 644Z', '#1d223c');
       draw('dress');
     }
 
-    function hands() {
-      const amount = max(p.hug, p.eat, p.busy);
-      const item = p.busy > p.eat && p.busy > p.hug ? 'busy' : p.hug > p.eat ? 'hug' : 'eat';
-      const px = 397 + p.look * 7;
-      const py = 651 - p.bite * 153 - p.hug * 49 - p.chew * 9 - p.busy * 5;
-      prop(item, px, py, sat((amount - 0.16) / 0.8));
-      for (const i of [-1, 1]) {
-        const x = i < 0 ? 287 : 501, y = 610;
-        const greet = i === 1 ? p.hello : 0;
-        const point = i === -1 ? p.think : 0;
-        const spread = max(p.stretch, p.tuck, p.carry);
-        const target = item === 'hug' ? 83 : item === 'busy' ? 132 : 60;
-        let hx = x + i * spread * 36 + p.swing * i * 19 + (85 + p.pose.wave * 131) * greet + 66 * point;
-        let hy = y - 67 * spread - p.swing * i * 26 - (107 + p.pose.wrist * 67) * greet
-          - 76 * point - 31 * (p.joy + p.pet) + i * 33 * p.beat;
-        hx = mix(hx, px + target * i, amount);
-        hy = mix(hy, py + 9, amount);
-        const ax = x + i * 16, ay = 606;
-        const bx = hx + i * 23, by = hy + 20;
-        const d = 'M' + ax + ' ' + ay + 'Q' + (ax + i * 34) + ' ' + (ay + 26) + ' ' + bx + ' ' + by;
-        if (Math.hypot(hx - x, hy - y) > 3) {
-          path(d, null, ink, 68);
-          path(d, null, '#2c3453', 62);
-        }
-        pose(x, y, -0.36 * i * spread - point * 0.6 + greet * (0.86 + p.pose.wrist) + i * p.bite * 0.51,
-          hx - x, hy - y, 1, 1, () => draw(i < 0 ? 'handL' : 'handR'));
-      }
-    }
+    const drawHands = PortraitHands.create(ctx, { path, oval, pose, gradient });
 
     function paint() {
       const side = sin(p.headTurn);
@@ -335,7 +277,7 @@ const Portrait = (() => {
       }
       pose(397, 656, tilt, dx, dy, 1 + 0.05 * p.sit, 1 - 0.058 * p.sit, body);
       pose(397, 519, p.headTilt * 0.55 + rock * 0.55, headX, headY, 1, 1, face);
-      pose(397, 656, tilt, dx, dy, 1, 1, hands);
+      pose(397, 656, tilt, dx, dy, 1, 1, () => drawHands(p));
     }
 
     function render(m, dt, input) {
