@@ -29,7 +29,7 @@ async function run() {
   const before = win.getBounds();
   const scene = await win.webContents.executeJavaScript(`(async () => {
     const end = performance.now() + 3500;
-    while ((!document.querySelector('#pet.companion') || document.getElementById('frames').height <= 150) && performance.now() < end) {
+    while ((!document.querySelector('#pet.companion.portrait') || document.getElementById('frames').height <= 150) && performance.now() < end) {
       await new Promise(resolve => setTimeout(resolve, 40));
     }
     const frame = document.getElementById('frames');
@@ -41,7 +41,7 @@ async function run() {
       if (rgba[i] > 220) ++opaque;
     }
     return {
-      clear, opaque, companion: !!document.querySelector('#pet.companion'),
+      clear, opaque, companion: !!document.querySelector('#pet.companion.portrait'),
       root: getComputedStyle(document.body).backgroundColor,
       moved: (await window.pet.walk(-32)).moved
     };

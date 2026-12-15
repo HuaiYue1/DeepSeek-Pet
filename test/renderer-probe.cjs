@@ -17,6 +17,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('pet:cursor', () => null);
   ipcMain.handle('pet:init', () => ({
     companion,
+    portrait: companion ? 'data:image/webp;base64,' + fs.readFileSync(path.join(root, 'app/whale.webp'), 'base64') : null,
     states: STATES, moreLines: MORE_LINES, eventLines: EVENT_LINES, rigs: RIGS, sprites,
     roam: false, geometry: { petW: 204, petH: 300, floor: 18 },
   }));
@@ -36,14 +37,32 @@ app.whenReady().then(async () => {
     while (!character && performance.now() < until) await new Promise(r => setTimeout(r, 30));
     if (!character || !petEl.classList.contains('layered')) throw Error('layered renderer did not start');
     stop('ambient', 'back');
-    if (compact !== ${companion} || (compact && !character.headAt)) throw Error('unexpected renderer');
+    if (compact !== ${companion} || (compact && (!character.headAt || !petEl.classList.contains('portrait')))) throw Error('unexpected renderer');
+    if (compact) {
+      // Read the shipped WebP in Chromium. Whites enclosed by ink stay
+      // opaque, while the desktop and the spaces inside curls show through.
+      const ref = new Image();
+      ref.src = (await window.pet.init()).portrait;
+      await ref.decode();
+      const art = Portrait.layers(ref);
+      const alpha = (name, x, y) => {
+        const part = art[name];
+        return part.canvas.getContext('2d').getImageData(x - part.x, y - part.y, 1, 1).data[3];
+      };
+      for (const [key, x, y] of [['head',425,64], ['dress',376,703], ['handL',286,609], ['handR',502,610], ['tail',858,626]]) {
+        if (alpha(key, x, y) < 250) throw Error('missing detail ' + key);
+      }
+      for (const [key, x, y] of [['head',60,108], ['hairL',105,565], ['hairR',728,532], ['dress',286,609], ['dress',502,610]]) {
+        if (alpha(key, x, y) > 3) throw Error('unexpected opaque texture ' + key);
+      }
+    }
     const names = Object.keys(states);
     for (const state of names) {
       show(state, { ms: 0, quiet: true });
       for (let i = 0; i < 10; ++i) drawCharacter(1 / 30);
       const box = petEl.getBoundingClientRect();
       const rendered = frameCanvas.getBoundingClientRect();
-      if (Math.abs(rendered.width / box.width - 1.48) > .01) throw Error('CSS canvas geometry');
+      if (Math.abs(rendered.width / box.width - (compact ? 1.70 : 1.48)) > .01) throw Error('CSS canvas geometry');
       let hits = 0, misses = 0;
       const w = frameCanvas.width, h = frameCanvas.height;
       const pixels = frameContext.getImageData(0, 0, w, h).data;

@@ -72,6 +72,11 @@ body {
   width: 148%;
   height: 124%;
 }
+/* The Q portrait is nearly square and has a long tail on the right. */
+#pet.layered.portrait #frames {
+  left: -35%;
+  width: 170%;
+}
 #pet.layered #shadow {
   left: 32%;
   width: 33%;

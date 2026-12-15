@@ -75,6 +75,16 @@ function savePositionSoon() {
   saveTimer = setTimeout(saveSettings, 800);
 }
 
+function loadPortrait() {
+  // Use a data URL so pixel hit testing also works under file: in app.asar.
+  try {
+    return 'data:image/webp;base64,' + fs.readFileSync(path.join(here, 'whale.webp'), 'base64');
+  } catch (error) {
+    console.warn('Whale illustration unavailable', error.message);
+    return null;
+  }
+}
+
 function loadSprites() {
   if (settings.companion || sprites.idle) return;
   for (const key of Object.keys(STATES)) {
@@ -351,6 +361,7 @@ ipcMain.handle('pet:init', () => ({
   roam: settings.roam,
   version: app.getVersion(),
   companion: settings.companion,
+  portrait: settings.companion ? loadPortrait() : null,
   sprites: settings.companion ? {} : sprites,
   animations: settings.companion ? {} : animations,
   geometry: geometry(),

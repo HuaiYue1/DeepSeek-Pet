@@ -996,10 +996,23 @@ async function start() {
   compact = init.companion === true;
   await Promise.all(Object.entries(sprites).map(([key, url]) => buildHitMap(key, url)));
   try {
-    character = compact ? Whale.create(frameCanvas) : Character.create(frameCanvas, images);
     if (compact) {
+      if (init.portrait) {
+        try {
+          const image = new Image();
+          image.src = init.portrait;
+          await image.decode();
+          character = Portrait.create(frameCanvas, image);
+          petEl.classList.add('portrait');
+        } catch (error) {
+          console.warn('Using fallback whale drawing', error);
+        }
+      }
+      character ??= Whale.create(frameCanvas);
       petEl.classList.add('companion');
       setInterval(sense, 80);
+    } else {
+      character = Character.create(frameCanvas, images);
     }
     petEl.classList.add('layered', 'drawn-frame');
   } catch (error) {
