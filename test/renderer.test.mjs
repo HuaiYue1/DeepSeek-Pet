@@ -26,3 +26,23 @@ for (const mode of ['companion', 'original']) {
     }
   });
 }
+
+// The full app creates a real tray and floating window. Keep that out of
+// interactive development machines unless explicitly requested.
+test('desktop launch, transparent scene, floating level and native movement', async t => {
+  if ((process.env.GITHUB_ACTIONS !== 'true' && process.env.PET_DESKTOP_TEST !== '1')
+      || !['darwin', 'win32'].includes(process.platform)) {
+    return t.skip('dedicated Windows or macOS desktop required');
+  }
+  const electron = createRequire(import.meta.url)('electron');
+  const probe = fileURLToPath(new URL('./desktop-probe.cjs', import.meta.url));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'deepseek-desktop-test-'));
+  try {
+    const { stdout } = await promisify(execFile)(electron, [probe, '--user-data-dir=' + dir], {
+      timeout: 25000, env: { ...process.env, PET_TEST_PROFILE: dir },
+    });
+    assert.match(stdout, /visible desktop and native movement verified/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
