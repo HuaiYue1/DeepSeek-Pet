@@ -9,7 +9,7 @@ const squashEl = $('squash');
 const sprite = $('sprite');
 const canvas = $('puppet');
 const frameCanvas = $('frames');
-const frameContext = frameCanvas.getContext('2d');
+const frameContext = frameCanvas.getContext('2d', { willReadFrequently: true });
 const shadow = $('shadow');
 const fxEl = $('fx');
 const bubble = $('bubble');
@@ -34,6 +34,16 @@ let drawnKey = null;
 let renderedKey = null;
 let drawnMirror = false;
 let drawnLift = 0;
+let character = null;
+let compact = false;
+let falling = false;
+let landedAt = -Infinity;
+let followUntil = 0;
+let sampling = false;
+const senses = Attention.create();
+let articulating = false;
+let travel = 0; // signed, acknowledged movement, including a final pending reply
+let petW = 204;
 let puppet = null; // drawing her part by part (puppet.js), if there is WebGL2
 const motion = Motion.create();
 let look = 0; // a head tilt she looks about with
@@ -114,7 +124,11 @@ function hideBubble() {
 // Show a state's sprite; say something; go back to idle after `ms` (0 = stay).
 // Whatever she was doing (walking, dancing...) stops.
 function show(key, { line, ms = 3600, then = 'idle', typing = false, quiet = false } = {}) {
-  if (!sprites[key]) return;
+  if (compact ? !states[key] : !sprites[key]) return;
+  if (compact && key !== 'idle') {
+    followUntil = 0;
+    senses.patUntil = 0;
+  }
   animate();
   stop('back', 'think', 'act', 'next');
   stopWalking();
@@ -122,7 +136,7 @@ function show(key, { line, ms = 3600, then = 'idle', typing = false, quiet = fal
   current = key;
   shows += 1;
   look = 0;
-  sprite.src = sprites[key];
+  if (!compact) sprite.src = sprites[key];
   // a new sprite comes in already facing the right way, without turning round
   petEl.classList.add('snap');
   petEl.classList.toggle('mirrored', mirrored());
@@ -131,6 +145,7 @@ function show(key, { line, ms = 3600, then = 'idle', typing = false, quiet = fal
   petEl.classList.remove('snap');
   petEl.dataset.state = ['happy', 'busy', 'sleep'].includes(key) ? key : 'pop';
   badge.classList.remove('show', 'done');
+  if (compact && quiet && key !== 'idle') hideBubble();
   if (!quiet) say(line ?? random(lines(key)), { ms: ms || 0, typing });
   if (ms && key !== then) later('back', ms, () => show(then, { quiet: true }));
 }
@@ -177,7 +192,7 @@ function attention() {
 
 setInterval(() => {
   const limit = offPeak() ? NAP_AFTER_OFF_PEAK : NAP_AFTER;
-  if (current === 'idle' && !pressed && !walking && Date.now() - lastAttention > limit) nap();
+  if (current === 'idle' && !pressed && !walking && !falling && !petEl.dataset.act && Date.now() - lastAttention > limit) nap();
 }, 5000);
 
 // ---------------------------------------------------------------- facing
@@ -247,6 +262,7 @@ function spawn(kind) {
 // lower. `then` runs once she has got there.
 function walk({ dir = Math.random() < 0.5 ? -1 : 1, distance, run = false, line = 'walk', then } = {}) {
   const h = petEl.offsetHeight;
+  const standingUp = compact && (petEl.dataset.act === 'sit' || current === 'sleep');
   show('idle', { quiet: true, ms: 0 });
   turn(dir);
   const act = run ? 'run' : 'walk';
@@ -259,12 +275,12 @@ function walk({ dir = Math.random() < 0.5 ? -1 : 1, distance, run = false, line 
     acc: 0,
     travel: 0,
     pending: false,
-    pause: 0,
+    pause: compact ? (standingUp ? 0.48 : 0.22) : character ? 0.13 : 0,
     turning: false,
     stuck: 0,
   };
   petEl.dataset.act = walking.act;
-  if (line && Math.random() < 0.6) say(eventLine(line), { ms: 2600 });
+  if (!compact && line && Math.random() < 0.6) say(eventLine(line), { ms: 2600 });
   animate();
 }
 
@@ -291,7 +307,7 @@ function stepWalk(dt) {
         petEl.dataset.act = '';
         turn(w.dir);
         w.pause = 0.26;
-        if (Math.random() < 0.6) say(eventLine('turn'), { ms: 2200 });
+        if (!compact && Math.random() < 0.6) say(eventLine('turn'), { ms: 2200 });
       } else {
         petEl.dataset.act = w.act;
       }
@@ -301,10 +317,11 @@ function stepWalk(dt) {
   if (w.pending) return;
   if (w.left <= 0) {
     petEl.dataset.act = 'walk-stop';
-    w.pause = 0.16;
+    w.pause = character ? 0.30 : 0.16;
     return;
   }
-  const speed = Motion.walkSpeed(w.act, w.speed, w.left - w.acc, petH, dt);
+  const pace = compact ? (w.act === 'run' ? 3.15 : 2.25) : 1;
+  const speed = Motion.walkSpeed(w.act, w.speed, w.left - w.acc, petH * pace, dt);
   w.acc = Math.min(w.left, w.acc + (w.speed + speed) * dt / 2);
   w.speed = speed;
   const step = Math.floor(w.acc);
@@ -313,6 +330,7 @@ function stepWalk(dt) {
   w.pending = true;
   window.pet.walk(w.dir * step).then(({ moved, busy, hop }) => {
     w.pending = false;
+    if (character && moved && !hop && !busy) travel += moved;
     if (walking !== w) return;
     if (busy) {
       w.speed = w.acc = 0;
@@ -337,7 +355,7 @@ function stepWalk(dt) {
       // Gather her feet at the edge before she turns around.
       w.speed = w.acc = 0;
       w.turning = true;
-      w.pause = 0.16;
+      w.pause = character ? 0.30 : 0.16;
       petEl.dataset.act = 'walk-stop';
     }
   }, () => { if (walking === w) stopWalking(); });
@@ -381,7 +399,7 @@ function tapTaskbar(where = {}) {
 }
 
 function jump() {
-  show('happy', { line: eventLine('jump'), ms: 2400 });
+  show('happy', { line: eventLine('jump'), ms: compact ? 1300 : 2400, quiet: compact });
 }
 
 function dance() {
@@ -398,7 +416,7 @@ function stretch() {
 function lookAround() {
   show('idle', { line: eventLine('look'), ms: 2800 });
   fx('question');
-  if (puppet) {
+  if (character || puppet) {
     // she tilts her head one way, then the other
     look = 0.1;
     later('next', 700, () => {
@@ -415,9 +433,9 @@ function lookAround() {
 }
 
 function munch() {
-  show('eat', { ms: 3600 });
+  show('eat', { ms: 3100, quiet: compact });
   playAct('munch', 2600);
-  fx('coin', 4, 500);
+  if (!compact) fx('coin', 4, 500);
 }
 
 function wave() {
@@ -450,6 +468,87 @@ function clock() {
   show('idle', { line: eventLine(during ? 'clockOffPeak' : 'clock').replace('{time}', time).replace('{left}', left), ms: 4600 });
 }
 
+function sit(ms = 14000) {
+  followUntil = 0;
+  show('idle', { quiet: true, ms: 0 });
+  playAct('sit', ms);
+}
+
+// Looking is passive. Actively following the cursor requires a menu
+// command, expires after 15 s and leaves a gap around the pointer.
+function noticeCursor(point) {
+  const now = performance.now();
+  if (pressed || dragging || falling || !compact) return;
+  if (!point) {
+    senses.pointer = null;
+    if (now < followUntil && walking) stopWalking();
+    return;
+  }
+  const { x, y } = point;
+  senses.pointer = Math.hypot(x, y) < 1.95 ? [x * 1.6, y * 1.65] : null;
+  if (now >= followUntil || !roam) return;
+  const gap = Math.abs(x) - 0.52, dir = Math.sign(x);
+  if (walking) {
+    if (gap <= 0.05 || walking.dir !== dir) stopWalking();
+    else walking.left = Math.max(1, Math.round(petH * gap));
+  } else if (gap > 0.18) {
+    walk({ dir, run: gap > 0.9, distance: gap * petH, line: null });
+  }
+}
+
+async function sense() {
+  if (sampling || pressed || dragging || falling || document.hidden || !window.pet.cursor) return;
+  sampling = true;
+  try {
+    const pt = await window.pet.cursor();
+    noticeCursor(pt);
+    if (pt && !pressed && !dragging) {
+      // Re-evaluate transparent areas even if the mouse stays stationary
+      // while her tail or an arm passes the pointer.
+      const box = petEl.getBoundingClientRect();
+      const x = box.left + box.width / 2 + pt.x * petH;
+      const y = box.top + (0.28 + pt.y) * petH;
+      setInteractive(overPet(x, y) || overBubble(x, y));
+    } else if (!pt && !pressed) setInteractive(false);
+  } catch {
+    senses.pointer = null;
+  } finally {
+    sampling = false;
+  }
+}
+
+function startFollow() {
+  if (!roam) return;
+  show('idle', { ms: 0, quiet: true });
+  followUntil = performance.now() + 15000;
+  say('鼠标往哪儿跑？', { ms: 1500 });
+  later('follow', 15000, () => {
+    if (followUntil) {
+      followUntil = 0;
+      stopWalking();
+    }
+  });
+}
+
+// Prefer a quiet companion to a stream of random speech bubbles. Idle
+// sequences have a beginning and an end, and user actions can interrupt.
+function pastime(where) {
+  const n = Math.random();
+  if (n < 0.35 && roam) {
+    const dir = (where.roomLeft || 0) > (where.roomRight || 0) ? -1 : 1;
+    const visitNext = (where.left || where.right) && n < 0.045;
+    if (visitNext) visit(where);
+    else walk({
+      dir, distance: petH * rand(0.65, 1.7), run: n < 0.12, line: null,
+      then: () => { if (n > 0.16) sit(rand(9000, 16000)); },
+    });
+  } else if (n < 0.68) sit(rand(9000, 18000));
+  else if (n < 0.80) playAct('stretch', 1800);
+  else if (n < 0.89) show('think', { ms: 2800, quiet: true });
+  else if (n < 0.95) show('hello', { ms: 2300, quiet: true });
+  else dance();
+}
+
 // What she does every so often when nobody is playing with her, how likely
 // each is, and when it makes sense (`where`: what is around her, from the
 // main process).
@@ -471,13 +570,15 @@ const ACTIVITIES = [
   { weight: 4, run: () => show('sideeye', { ms: 3200 }) },
 ];
 
-const busyNow = () => current !== 'idle' || pressed || dragging || walking;
+const busyNow = () => current !== 'idle' || pressed || dragging || walking || falling
+  || (compact && (petEl.dataset.act || performance.now() < Math.max(followUntil, senses.patUntil) || Date.now() - lastAttention < 3500));
 
 async function ambient() {
-  later('ambient', rand(5000, 12000), ambient);
+  later('ambient', compact ? rand(14500, 25000) : rand(5000, 12000), ambient);
   if (busyNow()) return;
   const where = (await window.pet.where().catch(() => null)) || {};
   if (busyNow()) return; // something happened while we asked
+  if (compact) return pastime(where);
   const options = ACTIVITIES.filter((a) => !a.when || a.when(where));
   let roll = Math.random() * options.reduce((sum, a) => sum + a.weight, 0);
   for (const a of options) {
@@ -560,6 +661,10 @@ function spritePoint(x, y) {
 }
 
 function overPet(x, y) {
+  if (character) {
+    const [bx, by] = boxPoint(x, y);
+    return character.hit(bx / petW, by / petH);
+  }
   const at = spritePoint(x, y);
   if (!at) return false;
   const map = hitMaps[renderedKey || current];
@@ -591,6 +696,15 @@ function setInteractive(on) {
 document.addEventListener('mousemove', (e) => {
   if (pressed) return;
   const onPet = overPet(e.clientX, e.clientY);
+  if (compact && !falling && character) {
+    const [x, y] = boxPoint(e.clientX, e.clientY);
+    const head = onPet && current !== 'sleep' && character.headAt(x / petW, y / petH);
+    if (Attention.stroke(senses, performance.now(), x / petH, head)) {
+      followUntil = 0;
+      if (petEl.dataset.act !== 'sit') show('idle', { quiet: true, ms: 0 });
+      fx('heart', 3, 170);
+    }
+  }
   setInteractive(onPet || overBubble(e.clientX, e.clientY));
   if (onPet) {
     attention();
@@ -632,8 +746,9 @@ function drawPose() {
 function drawCharacter(dt) {
   puppetDue += dt;
   const act = petEl.dataset.act || '';
-  const mirror = petEl.classList.contains('mirrored');
-  if (Motion.calm(motion) && puppetDue < 1 / 20 && motion.shows === shows
+  const mirror = !character && petEl.classList.contains('mirrored');
+  const settled = compact && ['sit', 'sleep'].includes(act || current) && motion.spriteT > 1 && motion.actT > 1;
+  if (!articulating && !travel && (settled || Motion.calm(motion)) && puppetDue < 1 / (settled ? 16 : 24) && motion.shows === shows
       && motion.act === act && motion.mirrored === mirror && !dragging) return; // only breathing and such: fewer frames will do
   Motion.step(motion, puppetDue, {
     at: [window.screenX, window.screenY],
@@ -649,7 +764,21 @@ function drawCharacter(dt) {
     look,
   });
   if (walking) walking.travel = 0;
+  const elapsed = puppetDue;
   puppetDue = 0;
+  if (character) {
+    const crossing = act === 'hop' ? Math.min(1, motion.actT / 0.45) : null;
+    const pose = character.render(motion, elapsed, {
+      dir: facing, travel, held: dragging, width: petW, height: petH, crossing,
+      pointer: senses.pointer, pat: senses.patUntil > performance.now(), falling,
+      landed: (performance.now() - landedAt) / 1000,
+    });
+    articulating = pose.active;
+    travel = 0;
+    shadow.style.opacity = falling ? 0 : motion.shadow;
+    shadow.style.transform = 'scale(' + (1 - 0.36 * pose.tuck + (pose.sit || 0) * 1.65) + ')';
+    return;
+  }
   const selected = Frames.select(motion);
   const frameImage = selected ? images[selected] : null;
   const pose = motion.pose;
@@ -693,7 +822,7 @@ function frame(now) {
   }
   drawCharacter(dt);
   if (walking) stepWalk(dt);
-  if (puppet || moving || drawnKey) requestAnimationFrame(frame);
+  if (character || puppet || moving || drawnKey) requestAnimationFrame(frame);
   else framing = false;
 }
 
@@ -723,12 +852,15 @@ function boxPoint(clientX, clientY) {
 
 function pickUp() {
   dragging = true;
+  falling = false;
+  followUntil = 0;
+  senses.pointer = null;
   // she is carried as the surprised sprite, so her balance is that sprite's
-  show('aha', { line: eventLine('pickUp'), ms: 0 });
+  show('aha', { line: eventLine('pickUp'), ms: 0, quiet: compact });
   const box = petEl.getBoundingClientRect();
   const map = hitMaps[current];
   const com = map ? [(map.com[0] * box.width) / map.w, (map.com[1] * box.height) / map.h] : [box.width / 2, box.height / 2];
-  if (petEl.classList.contains('mirrored')) com[0] = box.width - com[0];
+  if (!character && petEl.classList.contains('mirrored')) com[0] = box.width - com[0];
   const spread = map ? (map.spread * box.height) / map.h : box.height / 4;
   Swing.grab(swing, { pivot: grabbedAt, com, spread, size: [box.width, box.height], at: windowAt || [window.screenX, window.screenY] });
   petEl.style.setProperty('--pivot-x', `${grabbedAt[0]}px`);
@@ -737,12 +869,13 @@ function pickUp() {
   animate();
 }
 
-function setDown() {
+function setDown(air = false) {
+  falling = air;
   dragging = false;
   petEl.classList.remove('held');
   Swing.release(swing);
   animate();
-  show('idle', { line: eventLine('setDown'), ms: 2600 });
+  show('idle', { line: eventLine('setDown'), ms: 2600, quiet: compact });
 }
 
 // ---------------------------------------------------------------- mouse
@@ -761,8 +894,8 @@ petEl.addEventListener('mousedown', (e) => {
 window.addEventListener('mouseup', async (e) => {
   if (e.button !== 0 || !pressed) return;
   pressed = false;
-  const { moved } = await window.pet.dragEnd();
-  if (dragging) setDown();
+  const { moved, falling: air } = await window.pet.dragEnd();
+  if (dragging) setDown(air);
   else if (!moved) click();
 });
 
@@ -770,23 +903,22 @@ function click() {
   const now = Date.now();
   clicks = clicks.filter((t) => now - t < POKE_WINDOW);
   clicks.push(now);
-  if (clicks.length >= BUSY_CLICKS) {
+  if (compact && clicks.length === 1 && petEl.dataset.act === 'sit') {
+    show('idle', { quiet: true, ms: 0 });
+  } else if (clicks.length >= BUSY_CLICKS) {
     clicks = [];
     show('busy', { line: states.busy.line, ms: 4200 });
     fx('sweat', 4, 300);
   } else if (clicks.length >= SIDEEYE_CLICKS) {
     if (current !== 'sideeye') show('sideeye', { ms: 3200 });
   } else if (current !== 'busy') {
-    show('happy', { ms: 3200 });
+    if (compact) jump();
+    else show('happy', { ms: 3200 });
     fx('heart', 3, 150);
   }
 }
 
-petEl.addEventListener('dblclick', () => {
-  show('eat', { ms: 3600 });
-  playAct('munch', 1800);
-  fx('coin', 3, 250);
-});
+petEl.addEventListener('dblclick', munch);
 
 document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -798,6 +930,7 @@ document.addEventListener('contextmenu', (e) => {
 
 function applyGeometry(g) {
   petH = g.petH;
+  petW = g.petW;
   document.documentElement.style.setProperty('--pet-w', `${g.petW}px`);
   document.documentElement.style.setProperty('--pet-h', `${g.petH}px`);
   document.documentElement.style.setProperty('--floor', `${g.floor}px`);
@@ -805,9 +938,23 @@ function applyGeometry(g) {
 
 window.pet.onCommand((cmd) => {
   attention();
-  if (cmd.type === 'state') {
+  if (cmd.type === 'land') {
+    falling = false;
+    landedAt = performance.now();
+  } else if (cmd.type === 'sit') {
+    if (!dragging && !falling) sit(60000);
+  } else if (cmd.type === 'follow') {
+    if (!dragging && !falling) startFollow();
+  } else if (cmd.type === 'stroll') {
+    if (roam && !dragging && !falling) {
+      followUntil = 0;
+      walk({ distance: petH * 1.6, line: null });
+    }
+  } else if (cmd.type === 'state') {
+    followUntil = 0;
     stopWalking();
-    if (cmd.key === 'think') deepThink();
+    if (cmd.key === 'eat') munch();
+    else if (cmd.key === 'think') deepThink();
     else if (cmd.key === 'sleep') nap();
     else show(cmd.key, { ms: cmd.key === 'idle' ? 3600 : 4200 });
   } else if (cmd.type === 'say') {
@@ -827,7 +974,7 @@ window.pet.onCommand((cmd) => {
     }
   } else if (cmd.type === 'roam') {
     roam = cmd.on;
-    if (!roam) stopWalking();
+    if (!roam) { followUntil = 0; stopWalking(); }
   } else if (cmd.type === 'geometry') {
     applyGeometry(cmd.geometry);
   } else if (cmd.type === 'drag-begin') {
@@ -835,7 +982,7 @@ window.pet.onCommand((cmd) => {
   } else if (cmd.type === 'drag-end') {
     // the main process stopped following the mouse (she lost focus)
     pressed = false;
-    if (dragging) setDown();
+    if (dragging) setDown(cmd.falling);
   }
 });
 
@@ -846,11 +993,33 @@ async function start() {
   rigs = init.rigs || {};
   roam = init.roam !== false;
   applyGeometry(init.geometry);
-  await Promise.all([
-    ...Object.entries(sprites).map(([key, url]) => buildHitMap(key, url)),
-    ...Object.entries(init.animations || {}).map(([key, bytes]) => Frames.load(key, bytes, registerImage)),
-  ]);
-  puppet = Puppet.create(canvas);
+  compact = init.companion === true;
+  await Promise.all(Object.entries(sprites).map(([key, url]) => buildHitMap(key, url)));
+  try {
+    if (compact) {
+      if (init.portrait) {
+        try {
+          const image = new Image();
+          image.src = init.portrait;
+          await image.decode();
+          character = Portrait.create(frameCanvas, image);
+          petEl.classList.add('portrait');
+        } catch (error) {
+          console.warn('Using fallback whale drawing', error);
+        }
+      }
+      character ??= Whale.create(frameCanvas);
+      petEl.classList.add('companion');
+      setInterval(sense, 80);
+    } else {
+      character = Character.create(frameCanvas, images);
+    }
+    petEl.classList.add('layered', 'drawn-frame');
+  } catch (error) {
+    console.warn('Using original animation renderer:', error);
+    await Promise.all(Object.entries(init.animations || {}).map(([key, bytes]) => Frames.load(key, bytes, registerImage)));
+    puppet = Puppet.create(canvas);
+  }
   if (puppet) {
     petEl.classList.add('puppet');
     // GIF actions use the 2D canvas independently of WebGL.
@@ -859,7 +1028,7 @@ async function start() {
       petEl.classList.remove('puppet');
     });
   }
-  show('hello', { line: states.hello.line, ms: 4200 });
+  show('hello', { line: states.hello.line, quiet: compact, ms: compact ? 2700 : 4200 });
   later('ambient', 9000, ambient);
   animate();
 }

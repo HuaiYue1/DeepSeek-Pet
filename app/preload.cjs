@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('pet', {
   dragTick: () => ipcRenderer.invoke('pet:drag-tick'),
   dragEnd: () => ipcRenderer.invoke('pet:drag-end'),
   walk: (dx) => ipcRenderer.invoke('pet:walk', dx),
+  cursor: () => ipcRenderer.invoke('pet:cursor'),
   where: () => ipcRenderer.invoke('pet:where'),
   raise: () => ipcRenderer.send('pet:raise'),
   showMenu: () => ipcRenderer.send('pet:menu'),

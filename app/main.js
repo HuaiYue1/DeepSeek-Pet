@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STATES, MORE_LINES, EVENT_LINES, RIGS } from '../art/states.mjs';
 import { canInstallUpdate, installWindowsUpdate, isNewer, latestRelease } from './update.js';
+import { landing, dropPosition } from './desk.js';
 import { surroundings, walkStep } from './walkway.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -35,10 +36,11 @@ const isLinux = process.platform === 'linux';
 
 let win = null;
 let tray = null;
-let settings = { size: 'medium', onTop: true, roam: true, crossScreens: true, x: null, y: null };
+let settings = { companion: true, gravity: true, size: 'medium', onTop: true, roam: true, crossScreens: true, x: null, y: null };
 const sprites = {};
 const animations = {};
-let spriteSize = [341, 644];
+let spriteSize = [908, 1337];
+let drop = null;
 let drag = null;
 let hop = null; // hopping between screens: the timer moving her
 let saveTimer = null;
@@ -73,7 +75,18 @@ function savePositionSoon() {
   saveTimer = setTimeout(saveSettings, 800);
 }
 
+function loadPortrait() {
+  // Use a data URL so pixel hit testing also works under file: in app.asar.
+  try {
+    return 'data:image/webp;base64,' + fs.readFileSync(path.join(here, 'whale.webp'), 'base64');
+  } catch (error) {
+    console.warn('Whale illustration unavailable', error.message);
+    return null;
+  }
+}
+
 function loadSprites() {
+  if (settings.companion || sprites.idle) return;
   for (const key of Object.keys(STATES)) {
     const image = nativeImage.createFromPath(path.join(spriteDir, `${key}.png`));
     if (image.isEmpty()) continue;
@@ -145,8 +158,7 @@ function createWindow() {
   // if the mouse-up got lost, stop following the cursor once she loses focus
   win.on('blur', () => {
     if (!drag) return;
-    finishDrag();
-    send({ type: 'drag-end' });
+    send({ type: 'drag-end', ...releaseDrag() });
   });
   win.on('moved', () => {
     if (!drag) savePositionSoon(); // a drag saves when it ends
@@ -158,6 +170,7 @@ function send(command) {
 }
 
 function resize(size) {
+  if (drop || hop || drag) return;
   const before = win.getBounds();
   const old = geometry();
   const g = geometry(size);
@@ -195,8 +208,22 @@ function toggleVisible() {
   else win.showInactive();
 }
 
+function chooseArt(companion) {
+  if (settings.companion === companion || drag || drop || hop) return;
+  settings.companion = companion;
+  saveSettings();
+  loadSprites();
+  if (!isLinux) win.setIgnoreMouseEvents(true, { forward: true });
+  win.reload();
+}
+
 function contextMenu() {
   const template = [
+    ...(settings.companion ? [
+      { label: '坐下抱小鲸鱼', click: () => send({ type: 'sit' }) },
+      { label: '过来玩 · 跟随鼠标 15 秒', enabled: settings.roam, click: () => send({ type: 'follow' }) },
+      { label: '出去散步', enabled: settings.roam, click: () => send({ type: 'stroll' }) },
+    ] : []),
     { label: '说点什么', click: () => send({ type: 'say' }) },
     { label: '喂一个 Token', click: () => send({ type: 'state', key: 'eat' }) },
     { label: '深度思考一下', click: () => send({ type: 'state', key: 'think' }) },
@@ -206,9 +233,20 @@ function contextMenu() {
     },
     { type: 'separator' },
     {
+      label: '形象',
+      submenu: [
+        { label: '大肥鱼 · Q 版', type: 'radio', checked: settings.companion, click: () => chooseArt(true) },
+        { label: '原立绘', type: 'radio', checked: !settings.companion, click: () => chooseArt(false) },
+      ],
+    },
+    {
       label: '大小',
       submenu: Object.entries(SIZES).map(([key, s]) => ({ label: s.label, type: 'radio', checked: settings.size === key, click: () => resize(key) })),
     },
+    ...(settings.companion ? [{
+      label: '松手后落到桌面底部', type: 'checkbox', checked: settings.gravity,
+      click: item => { settings.gravity = item.checked; saveSettings(); },
+    }] : []),
     { label: '自己走动', type: 'checkbox', checked: settings.roam, click: (item) => setRoam(item.checked) },
     { label: '跨屏幕走动', type: 'checkbox', checked: settings.crossScreens, enabled: settings.roam, click: (item) => setCrossScreens(item.checked) },
     { label: '总在最前', type: 'checkbox', checked: settings.onTop, click: (item) => setOnTop(item.checked) },
@@ -322,8 +360,10 @@ ipcMain.handle('pet:init', () => ({
   rigs: RIGS,
   roam: settings.roam,
   version: app.getVersion(),
-  sprites,
-  animations,
+  companion: settings.companion,
+  portrait: settings.companion ? loadPortrait() : null,
+  sprites: settings.companion ? {} : sprites,
+  animations: settings.companion ? {} : animations,
   geometry: geometry(),
 }));
 
@@ -366,6 +406,11 @@ function follow() {
 
 ipcMain.on('pet:drag-start', () => {
   finishDrag();
+  if (drop) {
+    clearInterval(drop);
+    drop = null;
+    send({ type: 'land' });
+  }
   if (hop) {
     clearInterval(hop); // caught in mid-hop
     hop = null;
@@ -386,18 +431,53 @@ ipcMain.handle('pet:drag-tick', () => {
   return drag.at;
 });
 
-ipcMain.handle('pet:drag-end', () => ({ moved: finishDrag() }));
+function releaseDrag() {
+  const moved = finishDrag();
+  if (!moved || !settings.companion || !settings.gravity) return { moved };
+  const b = win.getBounds();
+  const g = geometry();
+  const { dest, duration } = landing(b, g, screen.getAllDisplays());
+  if (Math.hypot(dest.x - b.x, dest.y - b.y) < 2) return { moved };
+  const start = performance.now();
+  drop = setInterval(() => {
+    const u = (performance.now() - start) / duration;
+    const pos = dropPosition(b, dest, u);
+    win?.setBounds({ ...pos, width: g.width, height: g.height });
+    if (u >= 1) {
+      clearInterval(drop);
+      drop = null;
+      savePositionSoon();
+      send({ type: 'land' });
+    }
+  }, 16);
+  return { moved, falling: true };
+}
+
+ipcMain.handle('pet:drag-end', releaseDrag);
+
+// No global event hook. Only answer the pet's own renderer, in relative
+// coordinates. Do not retain samples or inspect other applications.
+ipcMain.handle('pet:cursor', e => {
+  if (!win || e.sender !== win.webContents || !win.isVisible() || drag || !settings.companion) return null;
+  const pt = screen.getCursorScreenPoint();
+  const b = win.getBounds(), g = geometry();
+  const dx = pt.x - b.x - b.width / 2;
+  const dy = pt.y - b.y - b.height + g.floor + g.petH * 0.72;
+  const area = screen.getDisplayMatching(b).workArea;
+  if (pt.x < area.x || pt.x >= area.x + area.width || pt.y < area.y || pt.y >= area.y + area.height) return null;
+  return { x: dx / g.petH, y: dy / g.petH };
+});
 
 // Walking on her own (see walkway.js): a step of dx along her floor; at the
 // edge of her screen she stops, or walks on to the next screen if allowed,
 // hopping up or down onto its floor when it is at another height. Returns
 // how far she moved, and how long a hop takes if she started one.
 ipcMain.handle('pet:walk', (_e, dx) => {
-  if (hop) return { moved: 0, busy: true };
+  if (hop || drop) return { moved: 0, busy: true };
   if (drag || !win || !Number.isFinite(dx)) return { moved: 0 };
   const b = win.getBounds();
   const g = geometry();
-  const pet = { w: g.petW, h: g.petH, floor: g.floor };
+  const pet = { w: settings.companion ? Math.round(g.petH * 0.95) : g.petW, h: g.petH, floor: g.floor };
   const to = walkStep({ ...b, width: g.width, height: g.height }, dx, pet, screen.getAllDisplays(), settings.crossScreens);
   if (to.hop) return { moved: to.x - b.x, hop: hopTo(b, to, g) };
   if (to.x !== b.x) {
@@ -458,6 +538,12 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     setTimeout(() => checkForUpdate(), 20000);
     setInterval(() => checkForUpdate(), 12 * 3600 * 1000);
+  });
+  app.on('before-quit', () => {
+    clearInterval(drop);
+    clearInterval(hop);
+    clearInterval(drag?.timer);
+    clearTimeout(saveTimer);
   });
   app.on('window-all-closed', () => app.quit());
 }
