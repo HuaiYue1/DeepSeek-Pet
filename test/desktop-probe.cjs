@@ -41,14 +41,24 @@ async function run() {
       if (rgba[i] > 220) ++opaque;
     }
     return {
-      clear, opaque, companion: !!document.querySelector('#pet.companion.portrait'),
+      outfit: character.outfit, clear, opaque, companion: !!document.querySelector('#pet.companion.portrait'),
       root: getComputedStyle(document.body).backgroundColor,
       moved: (await window.pet.walk(-32)).moved
     };
   })()`);
+  assert.equal(scene.outfit, 'winter');
   assert.ok(scene.companion && scene.clear > 1000 && scene.opaque > 1000, JSON.stringify(scene));
   assert.equal(scene.root, 'rgba(0, 0, 0, 0)');
   assert.equal(scene.moved, -32);
+  // The renderer must handle both wardrobe commands on the same page.
+  for (const outfit of ['maid', 'winter']) {
+    win.webContents.send('pet:command', { type: 'outfit', outfit });
+    const end = Date.now() + 2000;
+    while (await win.webContents.executeJavaScript('character.outfit') !== outfit) {
+      assert.ok(Date.now() < end, 'wardrobe command timed out for ' + outfit);
+      await delay(25);
+    }
+  }
   await delay(150);
   const after = win.getBounds();
   assert.ok(Math.abs(before.x - after.x - 32) <= 1, JSON.stringify({ before, after }));

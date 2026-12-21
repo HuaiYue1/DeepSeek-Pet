@@ -941,6 +941,8 @@ window.pet.onCommand((cmd) => {
   if (cmd.type === 'land') {
     falling = false;
     landedAt = performance.now();
+  } else if (cmd.type === 'outfit') {
+    character?.setOutfit?.(cmd.outfit);
   } else if (cmd.type === 'sit') {
     if (!dragging && !falling) sit(60000);
   } else if (cmd.type === 'follow') {
@@ -1002,7 +1004,7 @@ async function start() {
           const image = new Image();
           image.src = init.portrait;
           await image.decode();
-          character = Portrait.create(frameCanvas, image);
+          character = Portrait.create(frameCanvas, image, init.outfit);
           petEl.classList.add('portrait');
         } catch (error) {
           console.warn('Using fallback whale drawing', error);

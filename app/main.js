@@ -36,7 +36,7 @@ const isLinux = process.platform === 'linux';
 
 let win = null;
 let tray = null;
-let settings = { companion: true, gravity: true, size: 'medium', onTop: true, roam: true, crossScreens: true, x: null, y: null };
+let settings = { companion: true, outfit: 'winter', gravity: true, size: 'medium', onTop: true, roam: true, crossScreens: true, x: null, y: null };
 const sprites = {};
 const animations = {};
 let spriteSize = [908, 1337];
@@ -57,6 +57,7 @@ function loadSettings() {
   } catch {
     // first run: keep the defaults
   }
+  if (settings.outfit !== 'maid') settings.outfit = 'winter';
   if (!SIZES[settings.size]) settings.size = 'medium';
 }
 
@@ -208,10 +209,16 @@ function toggleVisible() {
   else win.showInactive();
 }
 
-function chooseArt(companion) {
-  if (settings.companion === companion || drag || drop || hop) return;
+function chooseArt(companion, outfit = settings.outfit) {
+  if (drag || drop || hop || (settings.companion === companion && settings.outfit === outfit)) return;
+  const wardrobeOnly = companion && settings.companion;
+  settings.outfit = outfit;
   settings.companion = companion;
   saveSettings();
+  if (wardrobeOnly) {
+    send({ type: 'outfit', outfit });
+    return;
+  }
   loadSprites();
   if (!isLinux) win.setIgnoreMouseEvents(true, { forward: true });
   win.reload();
@@ -235,7 +242,8 @@ function contextMenu() {
     {
       label: '形象',
       submenu: [
-        { label: '大肥鱼 · Q 版', type: 'radio', checked: settings.companion, click: () => chooseArt(true) },
+        { label: '大肥鱼 · 鲸鱼冬装', type: 'radio', checked: settings.companion && settings.outfit === 'winter', click: () => chooseArt(true, 'winter') },
+        { label: '大肥鱼 · 女仆装', type: 'radio', checked: settings.companion && settings.outfit === 'maid', click: () => chooseArt(true, 'maid') },
         { label: '原立绘', type: 'radio', checked: !settings.companion, click: () => chooseArt(false) },
       ],
     },
@@ -361,6 +369,7 @@ ipcMain.handle('pet:init', () => ({
   roam: settings.roam,
   version: app.getVersion(),
   companion: settings.companion,
+  outfit: settings.outfit,
   portrait: settings.companion ? loadPortrait() : null,
   sprites: settings.companion ? {} : sprites,
   animations: settings.companion ? {} : animations,

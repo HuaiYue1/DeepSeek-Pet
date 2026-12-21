@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 
-for (const mode of ['companion', 'original']) {
+for (const mode of ['winter', 'companion', 'original']) {
   test('Electron paints and hit-tests all nine states in ' + mode + ' mode', async t => {
     if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
       return t.skip('Electron requires a graphical session');

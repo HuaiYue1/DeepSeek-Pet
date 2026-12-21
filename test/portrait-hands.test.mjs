@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const source = ['motion', 'companion', 'portrait-hands']
+const source = ['motion', 'companion', 'winter', 'portrait-hands']
   .map(file => fs.readFileSync(new URL('../app/' + file + '.js', import.meta.url), 'utf8')).join('\n');
 const { Motion, Companion, PortraitHands } = vm.runInNewContext(source + ';({Motion, Companion, PortraitHands})');
 
-function driver(fps) {
+function driver(fps, winter = false) {
   const m = Motion.create(() => 0.52);
   const state = Companion.createPose();
   const dt = 1 / fps;
@@ -16,7 +16,7 @@ function driver(fps) {
     if (m.sprite !== sprite) ++serial;
     Motion.step(m, dt, { sprite, act, shows: serial, at: [400, 500], height: 300, walkTravel: 0, held, tilt: 0, mirrored: false });
     const p = Companion.step(state, m, dt, { dir: 1, height: 300, held });
-    return { ...PortraitHands.layout(p), p };
+    return { ...PortraitHands.layout(p, winter), p };
   };
 }
 
@@ -65,6 +65,24 @@ test('the same greeting stays smooth and on time across desktop frame rates', ()
       // Allow one frame of timing quantization at the lower refresh rate.
       assert.ok(diff(frames[i], reference[i * 120 / fps]) < 800 / fps);
     }
+  }
+});
+
+test('winter mitts uncover the hands to wave and close over the fingertips at rest', () => {
+  for (const fps of [15, 24, 30, 60, 120]) {
+    const tick = driver(fps, true);
+    const distance = a => Math.hypot(a.cx - a.wx, a.cy - a.wy);
+    const start = tick('idle').arms;
+    assert.ok(start.every(a => a.cy > 665 && distance(a) < 10));
+    const wave = Array.from({ length: fps * 3 }, () => tick('hello').arms[1]);
+    const outer = wave[Math.round(0.55 * fps)], inner = wave[Math.round(0.94 * fps)];
+    assert.ok(outer.cx - inner.cx > 68 && outer.cy < 505 && distance(outer) > 40);
+    for (let i = 1; i < wave.length; ++i) {
+      const a = wave[i], b = wave[i - 1];
+      assert.ok(distance(a) <= 43.1);
+      assert.ok(fps * Math.hypot(a.wx - b.wx, a.wy - b.wy) < 1200);
+    }
+    assert.ok(distance(wave.at(-1)) < 10);
   }
 });
 

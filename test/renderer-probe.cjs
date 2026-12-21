@@ -8,7 +8,8 @@ app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
   const root = path.resolve(__dirname, '..');
   const { STATES, MORE_LINES, EVENT_LINES, RIGS } = await import('../art/states.mjs');
-  const companion = process.argv.includes('--companion');
+  const outfit = process.argv.includes('--winter') ? 'winter' : 'maid';
+  const companion = outfit === 'winter' || process.argv.includes('--companion');
   const sprites = {};
   for (const key of companion ? [] : Object.keys(STATES)) {
     const file = path.join(root, 'art/png', key + '.png');
@@ -16,7 +17,7 @@ app.whenReady().then(async () => {
   }
   ipcMain.handle('pet:cursor', () => null);
   ipcMain.handle('pet:init', () => ({
-    companion,
+    companion, outfit,
     portrait: companion ? 'data:image/webp;base64,' + fs.readFileSync(path.join(root, 'app/whale.webp'), 'base64') : null,
     states: STATES, moreLines: MORE_LINES, eventLines: EVENT_LINES, rigs: RIGS, sprites,
     roam: false, geometry: { petW: 204, petH: 300, floor: 18 },
@@ -42,7 +43,10 @@ app.whenReady().then(async () => {
       // Read the shipped WebP in Chromium. Whites enclosed by ink stay
       // opaque, while the desktop and the spaces inside curls show through.
       const ref = new Image();
-      ref.src = (await window.pet.init()).portrait;
+      const { portrait, outfit } = await window.pet.init();
+      if (character.outfit !== outfit) throw Error('wrong outfit at startup');
+      const winter = outfit === 'winter';
+      ref.src = portrait;
       await ref.decode();
       const art = Portrait.layers(ref);
       const alpha = (name, x, y) => {
@@ -66,7 +70,7 @@ app.whenReady().then(async () => {
       }
       // Sample both palms during the greeting and in front of the plush.
       const probe = document.createElement('canvas');
-      const model = Portrait.create(probe, ref);
+      const model = Portrait.create(probe, ref, outfit);
       const motionTest = Motion.create(() => 0.5);
       const tick = (sprite, act, frames) => {
         let pose;
@@ -79,25 +83,44 @@ app.whenReady().then(async () => {
         }
         const tilt = 0.26 * pose.tilt - 0.018 * pose.balance;
         const pixel = (x, y) => {
-          const scale = probe.height / 1.24 / 957;
+          const scale = probe.height / 1.24 / 957 * (winter ? WinterOutfit.scale : 1);
           const u = 397 + 1.7 * pose.waistX + 0.5 * pose.hem + (x-397)*Math.cos(tilt) - (y-656)*Math.sin(tilt);
           const v = 656 + (pose.waistY - 68 * pose.sit)*1.12 + 37 * pose.sit + (x-397)*Math.sin(tilt) + (y-656)*Math.cos(tilt);
-          return probe.getContext('2d').getImageData(Math.floor(probe.width/2 + scale*(u-412)), Math.floor(scale*(957*1.18-895+v)), 1, 1).data;
+          return probe.getContext('2d').getImageData(Math.floor(probe.width/2 + scale*(u-412)), Math.floor(probe.height / 1.24 * 1.18 + scale*(v-895)), 1, 1).data;
         };
-        return { ...PortraitHands.layout(pose), pixel };
+        return { ...PortraitHands.layout(pose, winter), pixel };
       };
       const skin = ([r,g,b,a]) => r > 209 && r > b && g > 152 && a > 240;
       const wave = tick('hello', '', 15);
       const a = wave.arms[1];
-      if (!wave.arms.every(h => skin(wave.pixel(h.cx, h.cy)))) throw Error('missing painted palm');
+      for (const h of wave.arms) {
+        // On the lowered arm, only fingertips extend past the long cuff.
+        const tip = winter && h.side < 0 ? 19 : 0;
+        if (!skin(wave.pixel(h.cx - h.side * tip * Math.cos(h.cuffAngle),
+                             h.cy - tip * Math.sin(h.cuffAngle)))) throw Error('missing painted palm');
+      }
       if (!skin(wave.pixel(a.cx + 18 * Math.sin(a.angle - 1.25),
                            a.cy - 18 * Math.cos(a.angle - 1.25)))) throw Error('missing raised fingertips');
+      if (winter) {
+        for (const h of wave.arms) {
+          const [r,g,b] = wave.pixel(h.wx, h.wy);
+          if (Math.min(r,g,b) < 186) throw Error('missing winter cuff');
+        }
+      }
       const hug = tick('idle', 'sit', 40);
       for (const arm of hug.arms) {
         if (!skin(hug.pixel(arm.cx, arm.cy))) throw Error('grip hidden behind whale');
       }
       const blue = hug.pixel(hug.toy.x - 20, hug.toy.y - 30);
       if (blue[2] - blue[0] < 40) throw Error('missing whale');
+      if (winter) {
+        model.setOutfit('maid');
+        const swap = tick('idle', 'sit', 1);
+        if (swap.toy.size < 0.98 || model.outfit !== 'maid') throw Error('outfit change interrupted hug');
+        model.setOutfit('winter');
+        const restore = tick('idle', 'sit', 1);
+        if (restore.toy.size < 0.98 || model.outfit !== 'winter') throw Error('winter restore interrupted hug');
+      }
     }
     const names = Object.keys(states);
     for (const state of names) {
