@@ -100,8 +100,13 @@ const Motion = (() => {
 
   // A critically damped spring towards `target` at `rate` (1/s).
   function follow(s, target, rate, dt) {
-    s[1] += (rate * rate * (target - s[0]) - 2 * rate * s[1]) * dt;
-    s[0] += s[1] * dt;
+    // Exact critically damped solution for this frame's target. A discrete
+    // Euler step at rate 21 can amplify a wave at 24 Hz or after a stall.
+    const delta = s[0] - target;
+    const b = s[1] + rate * delta;
+    const decay = Math.exp(-rate * dt);
+    s[0] = target + (delta + b * dt) * decay;
+    s[1] = (s[1] - rate * b * dt) * decay;
   }
 
   function hop(t, time, height) {

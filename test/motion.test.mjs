@@ -153,3 +153,17 @@ test('jump and release lower the hips while the feet are on the floor', () => {
   const land = run(0.75, (t) => ({ held: t < 0.30 })).frames;
   assert.ok(land.some(({ t, pose, body }) => t > 0.30 && planted(body) && pose.hips[1] > 40));
 });
+
+test('waving stays bounded at low frame rates and settles after an interruption', () => {
+  for (const dt of [1 / 60, 1 / 24, 1 / 16, 0.1]) {
+    const m = Motion.create(seeded(11));
+    let peak = 0;
+    for (let n = 0; n * dt < 4; n++) {
+      Motion.step(m, dt, { ...idle, sprite: n * dt < 2.3 ? 'hello' : 'idle' });
+      peak = Math.max(peak, Math.abs(m.pose.wave));
+      assert.ok(Math.abs(m.pose.wave) <= 0.321 && Math.abs(m.pose.wrist) <= 0.273);
+    }
+    assert.ok(peak > 0.08, 'hand should actually move');
+    assert.ok(Math.abs(m.pose.wave) + Math.abs(m.pose.wrist) < 0.001);
+  }
+});

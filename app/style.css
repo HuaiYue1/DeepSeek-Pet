@@ -64,6 +64,25 @@ body {
   height: 100%;
 }
 
+/* Match the padding in Character.render and the inverse hit transform. */
+#pet.layered #frames {
+  position: absolute;
+  left: -24%;
+  top: -18%;
+  width: 148%;
+  height: 124%;
+}
+/* The Q portrait is nearly square and has a long tail on the right. */
+#pet.layered.portrait #frames {
+  left: -35%;
+  width: 170%;
+}
+#pet.layered #shadow {
+  left: 32%;
+  width: 33%;
+  bottom: 0.8%;
+}
+
 #pet.puppet:not(.drawn-frame) #puppet {
   display: block;
   position: absolute;
@@ -340,4 +359,35 @@ body {
 
 @keyframes blink {
   50% { opacity: 0; }
+}
+
+/* The compact character draws its own poses on the transparent canvas. */
+#pet.companion #shadow {
+  left: 25%;
+  width: 50%;
+  bottom: -0.8%;
+  height: 4.2%;
+  transition: opacity .15s;
+}
+#pet.companion #frames { cursor: grab; }
+#pet.companion.held #frames { cursor: grabbing; }
+body:has(.companion) #bubble {
+  white-space: normal;
+  width: max-content;
+  overflow-wrap: anywhere;
+  max-width: min(88vw, 292px);
+  font-size: 13px;
+  padding: 7px 12px;
+  border: 1px solid #aebfe0;
+  color: #233560;
+  background: #fafcff;
+  box-shadow: 0 3px 10px #17264a21;
+}
+body:has(.companion) #bubble::after {
+  bottom: -6px;
+  width: 9px;
+  height: 9px;
+  background: #fafcff;
+  border-width: 1px;
+  border-color: #aebfe0;
 }
