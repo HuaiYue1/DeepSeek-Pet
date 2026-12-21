@@ -128,17 +128,16 @@ const Portrait = (() => {
     return result;
   }
 
-  function create(canvas, image, outfit = 'maid') {
+  function create(canvas, image, outfit = 'maid', atlas = null) {
     const art = layers(image);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const joints = Companion.createPose();
     let winter, winterArt;
     function setOutfit(name) {
-      // A costume change shares the joint velocities and the current frame.
-      if (name === 'winter') winterArt ??= WinterOutfit.create(ctx);
+      if (name === 'winter' && atlas) winterArt ??= WinterOutfit.create(ctx, atlas);
       winter = name === 'winter' ? winterArt : null;
     }
     setOutfit(outfit);
-    const joints = Companion.createPose();
     let p, sx, sy, headMatrix;
     function pose(x, y, angle, dx, dy, scaleX, scaleY, draw) {
       ctx.save();
@@ -237,19 +236,11 @@ const Portrait = (() => {
     }
 
     function face() {
-      if (winter) {
-        // Clip off the frill before fitting the whale hood over her fringe.
-        ctx.save();
-        ctx.clip(new Path2D('M0 327H130Q350 5 638 236L692 269L700 325L723 338H840V560H0Z'));
-        draw('head');
-        ctx.restore();
-        winter.fringe();
-      } else draw('head');
+      draw('head');
       // Carry the jaw outline across the part that touched the bow.
       path('M252 495Q264 519 345 527Q395 533 444 526Q484 522 518 497', null, '#2d2031', 2.8);
       headMatrix = ctx.getTransform().inverse();
-      if (winter) winter.hood(p);
-      else pose(357, 79, p.pose.ahoge * 0.30 + 0.23 * (p.lag - p.balance) + 0.038 * sin(3 * p.t), 0, 0, 1, 1, () => draw('tuft'));
+      pose(357, 79, p.pose.ahoge * 0.30 + 0.23 * (p.lag - p.balance) + 0.038 * sin(3 * p.t), 0, 0, 1, 1, () => draw('tuft'));
       eyes();
       const shut = max(p.sleep, p.think, p.key === 'sideeye' ? 1 : 0, p.chew * 0.83, p.pet * 0.8);
       const surprise = p.carry + (p.key === 'aha' ? 1 : 0);
@@ -299,10 +290,9 @@ const Portrait = (() => {
       const dy = bob * 1.12 + p.sit * 37;
       const tilt = p.tilt * 0.26 + rock;
       const headX = p.headX * 1.25 + 10 * side;
-      const headY = dy + (p.headY - p.waistY) * 1.4 + p.sit * 28 + 9 * p.sleep + 4 * p.dirWeight
-        - (winter ? WinterOutfit.lift : 0);
+      const headY = dy + (p.headY - p.waistY) * 1.4 + p.sit * 28 + 9 * p.sleep + 4 * p.dirWeight;
       pose(575, 781, 0.055 * sin(2.7 * p.t) + 0.12 * (p.lag - p.balance) + p.pose.tail * 1.1 - 0.13 * p.pet - 0.11 * p.hello,
-        dx * 0.5, dy * 0.43, 1 - max(0, side) * 0.13, 1 - 0.10 * p.sit, winter ? winter.tail : () => draw('tail'));
+        dx * 0.5, dy * 0.43, 1 - max(0, side) * 0.13, 1 - 0.10 * p.sit, () => draw('tail'));
       // Continuous hair under the ribbon even when the skirt and hair
       // swing in opposite directions during a quick change of direction.
       pose(396, 537, tilt * 0.35, dx * 0.5, dy * 0.65, 1, 1, () => {
@@ -311,25 +301,17 @@ const Portrait = (() => {
       for (const i of [-1, 1]) {
         const sway = 0.027 * p.lag + p.hair * 0.0012 + 0.016 * sin(2 * p.t + i);
         pose(i < 0 ? 214 : 580, 435, -sway - i * 0.03 * p.tuck,
-          headX * 0.63, headY * 0.68, 1, 1 - p.sit * 0.06, () => {
-            draw(i < 0 ? 'hairL' : 'hairR');
-            if (winter && i > 0) winter.tress();
-          });
+          headX * 0.63, headY * 0.68, 1, 1 - p.sit * 0.06, () => draw(i < 0 ? 'hairL' : 'hairR'));
       }
       for (const i of [-1, 1]) {
         const f = p.feet[i > 0 ? 1 : 0];
         const x = i < 0 ? 329 : 482;
         pose(x, 882, f.roll * 0.50, (f.x - i * 20) * UNIT / 400, (f.y - 376) * 0.70,
-          1, 1, () => winter ? winter.shoe(i, x) : draw(i < 0 ? 'shoeL' : 'shoeR'));
+          1, 1, () => draw(i < 0 ? 'shoeL' : 'shoeR'));
       }
-      pose(397, 656, tilt, dx, dy, 1 + 0.05 * p.sit, 1 - 0.058 * p.sit, winter ? () => winter.cape(p) : body);
-      const hands = PortraitHands.layout(p, !!winter);
-      if (winter) pose(397, 656, tilt, dx, dy, 1, 1, () => {
-        hands.arms.forEach(winter.sleeve);
-        winter.scarf(p);
-      });
+      pose(397, 656, tilt, dx, dy, 1 + 0.05 * p.sit, 1 - 0.058 * p.sit, body);
       pose(397, 519, p.headTilt * 0.55 + rock * 0.55, headX, headY, 1, 1, face);
-      pose(397, 656, tilt, dx, dy, 1, 1, () => drawHands(p, hands, winter));
+      pose(397, 656, tilt, dx, dy, 1, 1, () => drawHands.paint(p));
     }
 
     function render(m, dt, input) {
@@ -348,9 +330,10 @@ const Portrait = (() => {
       sy = h / 1.24;
       ctx.resetTransform();
       ctx.clearRect(0, 0, w, h);
-      const k = sy / UNIT * (winter ? WinterOutfit.scale : 1);
+      const k = sy / UNIT;
       ctx.setTransform(k, 0, 0, k, w / 2 - k * CX, sy * (1.18 - p.rise / 400) - GROUND * k);
-      paint();
+      if (winter) headMatrix = winter.paint(p, drawHands.prop);
+      else paint();
       return p;
     }
 
@@ -364,9 +347,9 @@ const Portrait = (() => {
       if (!headMatrix) return false;
       const x = sx * (u + (PAD - 1) / 2), y = sy * (v + 0.18);
       const t = headMatrix;
+      if (winter) return winter.headAt(t.a * x + t.c * y + t.e, t.b * x + t.d * y + t.f);
       const dx = t.a * x + t.c * y + t.e - 393;
       const dy = t.b * x + t.d * y + t.f - 244;
-      if (winter && (dx / 286) ** 2 + ((dy + 134) / 159) ** 2 < 1) return true;
       return (dx / 248) ** 2 + (dy / 198) ** 2 < 1;
     }
     return { render, hit, headAt, setOutfit, get outfit() { return winter ? 'winter' : 'maid'; } };

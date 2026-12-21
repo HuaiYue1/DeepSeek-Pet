@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = ['motion', 'companion', 'winter', 'portrait-hands']
   .map(file => fs.readFileSync(new URL('../app/' + file + '.js', import.meta.url), 'utf8')).join('\n');
-const { Motion, Companion, PortraitHands } = vm.runInNewContext(source + ';({Motion, Companion, PortraitHands})');
+const { Motion, Companion, PortraitHands, WinterOutfit } = vm.runInNewContext(source + ';({Motion, Companion, PortraitHands, WinterOutfit})');
 
 function driver(fps, winter = false) {
   const m = Motion.create(() => 0.52);
@@ -16,7 +16,7 @@ function driver(fps, winter = false) {
     if (m.sprite !== sprite) ++serial;
     Motion.step(m, dt, { sprite, act, shows: serial, at: [400, 500], height: 300, walkTravel: 0, held, tilt: 0, mirrored: false });
     const p = Companion.step(state, m, dt, { dir: 1, height: 300, held });
-    return { ...PortraitHands.layout(p, winter), p };
+    return { ...(winter ? WinterOutfit.layout(p) : PortraitHands.layout(p)), p };
   };
 }
 
@@ -68,21 +68,76 @@ test('the same greeting stays smooth and on time across desktop frame rates', ()
   }
 });
 
-test('winter mitts uncover the hands to wave and close over the fingertips at rest', () => {
+test('the winter wave keeps both bones rigid while the palm opens and settles', () => {
   for (const fps of [15, 24, 30, 60, 120]) {
     const tick = driver(fps, true);
-    const distance = a => Math.hypot(a.cx - a.wx, a.cy - a.wy);
     const start = tick('idle').arms;
-    assert.ok(start.every(a => a.cy > 665 && distance(a) < 10));
+    assert.ok(start.every(a => a.cy > 665 && a.open === 0));
     const wave = Array.from({ length: fps * 3 }, () => tick('hello').arms[1]);
-    const outer = wave[Math.round(0.55 * fps)], inner = wave[Math.round(0.94 * fps)];
-    assert.ok(outer.cx - inner.cx > 68 && outer.cy < 505 && distance(outer) > 40);
-    for (let i = 1; i < wave.length; ++i) {
-      const a = wave[i], b = wave[i - 1];
-      assert.ok(distance(a) <= 43.1);
-      assert.ok(fps * Math.hypot(a.wx - b.wx, a.wy - b.wy) < 1200);
+    const at = t => wave[Math.round(fps * t)];
+    const first = at(0.55).cx - at(0.94).cx;
+    const second = at(1.25).cx - at(1.54).cx;
+    assert.ok(first > 68 && first < 96 && second > 35 && second < 0.77 * first);
+    assert.ok(at(0.55).cy < 500 && at(0.94).open > 0.98);
+    let b = start[1];
+    for (const a of wave) {
+      assert.ok(Math.abs(Math.hypot(a.ex - a.ax, a.ey - a.ay) - 85) < 1e-6);
+      assert.ok(Math.abs(Math.hypot(a.wx - a.ex, a.wy - a.ey) - 76) < 1e-6);
+      assert.ok(fps * Math.hypot(a.wx - b.wx, a.wy - b.wy) < 850);
+      assert.ok(fps * Math.hypot(a.cx - b.cx, a.cy - b.cy) < 1120);
+      b = a;
     }
-    assert.ok(distance(wave.at(-1)) < 10);
+    assert.ok(b.open < 0.001 && Math.abs(start[1].cy - b.cy) < 10);
+  }
+});
+
+test('winter hands follow the plush and release it smoothly on interruption', () => {
+  for (const fps of [24, 60, 120]) {
+    const tick = driver(fps, true);
+    let last;
+    for (const [key, seconds] of [['hello', 0.63], ['sleep', 1.2], ['eat', 1.4],
+      ['busy', 0.82], ['hello', 0.5], ['aha', 0.51], ['idle', 0.9]]) {
+      for (let n = 0; n < fps * seconds; n++) {
+        const { arms, toy } = tick(key, '', key === 'aha');
+        arms.forEach(({ cx, cy, side, angle }, i) => {
+          if (key === 'sleep' && n >= fps) {
+            assert.equal(toy.item, 'hug');
+            const x = cx - toy.x, y = cy - toy.y;
+            assert.ok(Math.abs((x * Math.cos(toy.angle) + y * Math.sin(toy.angle)) / toy.width - side * 100) < 1);
+            assert.ok(Math.abs((y * Math.cos(toy.angle) - x * Math.sin(toy.angle)) / toy.height - 33) < 1);
+          }
+          if (!last) return;
+          assert.ok(fps * Math.hypot(cx - last[i].cx, cy - last[i].cy) < 1300);
+          assert.ok(fps * Math.abs(angle - last[i].angle) < 16);
+        });
+        last = arms;
+      }
+    }
+  }
+});
+
+test('painted boots use separate lanes and the supporting boot stays on the desktop', () => {
+  for (const act of ['walk', 'run']) for (const dir of [-1, 1]) {
+    const m = Motion.create(() => 0.52);
+    const state = Companion.createPose();
+    let x = 0, last, contacts = 0;
+    const height = 300;
+    for (let j = 0; j < 200; ++j) {
+      const travel = dir * [1, 0, 1, 3, 1, 2][j % 6];
+      x += travel;
+      Motion.step(m, 1/60, { sprite: 'idle', act, shows: 1, at: [x, 0], height,
+        walkTravel: Math.abs(travel), held: false, tilt: 0, mirrored: false });
+      const p = Companion.step(state, m, 1/60, { dir, height, travel, held: false });
+      const { feet } = WinterOutfit.layout(p);
+      assert.ok(feet[1].x - feet[0].x > 65);
+      feet.forEach((foot, i) => {
+        if (foot.y !== 895 || last?.[i].y !== 895 || !travel) return;
+        assert.ok(Math.abs(travel + (foot.x - last[i].x) * height / 957) < 1e-6);
+        ++contacts;
+      });
+      last = feet;
+    }
+    assert.ok(contacts > 120);
   }
 });
 

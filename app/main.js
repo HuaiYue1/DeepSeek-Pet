@@ -76,10 +76,10 @@ function savePositionSoon() {
   saveTimer = setTimeout(saveSettings, 800);
 }
 
-function loadPortrait() {
+function loadPortrait(file) {
   // Use a data URL so pixel hit testing also works under file: in app.asar.
   try {
-    return 'data:image/webp;base64,' + fs.readFileSync(path.join(here, 'whale.webp'), 'base64');
+    return 'data:image/webp;base64,' + fs.readFileSync(path.join(here, file), 'base64');
   } catch (error) {
     console.warn('Whale illustration unavailable', error.message);
     return null;
@@ -370,7 +370,8 @@ ipcMain.handle('pet:init', () => ({
   version: app.getVersion(),
   companion: settings.companion,
   outfit: settings.outfit,
-  portrait: settings.companion ? loadPortrait() : null,
+  portrait: settings.companion ? loadPortrait('whale.webp') : null,
+  winterAtlas: settings.companion ? loadPortrait('winter.webp') : null,
   sprites: settings.companion ? {} : sprites,
   animations: settings.companion ? {} : animations,
   geometry: geometry(),

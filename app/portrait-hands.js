@@ -8,7 +8,7 @@ const PortraitHands = (() => {
   const sat = x => min(1, max(0, x));
   const ink = '#191a35';
 
-  function layout(p, winter = false) {
+  function layout(p) {
     const total = p.hug + p.eat + p.busy;
     const amount = sat(total);
     const weight = max(0.0001, total);
@@ -22,7 +22,7 @@ const PortraitHands = (() => {
       item,
       x: 397 + 7 * p.look - 3 * p.hug - 7 * scoop,
       y: 651 - 153 * p.bite - 9 * p.chew - 5 * p.busy - 38 * p.hug
-        + 80 * scoop - 5 * squeeze - 15 * (p.hug - p.grip) - 6 * p.sleep - (winter ? WinterOutfit.lift * p.bite : 0),
+        + 80 * scoop - 5 * squeeze - 15 * (p.hug - p.grip) - 6 * p.sleep,
       angle: 0.035 * sin(2.2 * p.t) - 0.065 * p.sleep - 0.12 * scoop,
       size: sat((p[item] - 0.10) / 0.80) * sat((2 * p[item] - total) * 3),
       width: 1 - squeeze * 0.045,
@@ -58,13 +58,6 @@ const PortraitHands = (() => {
         cy -= 13 * p.balance - 3 * p.lag;
         angle += 0.14 * p.lag;
       }
-      // The long sleeves hang by the sides at rest. Blend the shoulders
-      // back into the shared poses before enforcing two-hand contact.
-      const rest = (1 - lift) * (1 - point) * (1 - spread) * (1 - max(p.joy, p.pet));
-      if (winter) {
-        cx += side * (117 * rest + 16 * lift);
-        cy += 69 * rest - WinterOutfit.lift * (lift + point) - 18 * spread;
-      }
       // Project the contact points using the toy's rotation and compression.
       const localX = side * extent * toy.width;
       const localY = drop * toy.height;
@@ -72,12 +65,9 @@ const PortraitHands = (() => {
       cy = mix(cy, toy.y + localX * sin(toy.angle) + localY * cos(toy.angle), amount) + scoop * 19;
       angle = mix(angle, -0.17 + side * toy.angle + p.bite * 0.89, amount);
       const open = right ? p.open * (1 - amount) : 0;
-      const tucked = winter ? rest * (1 - amount) : 0;
-      const cuffAngle = winter ? mix(0.58 + angle, 4.12 - 0.20 * p.swing, tucked) : angle + 0.38;
-      const reachToCuff = winter ? 43 - tucked * 34 : 22;
       return {
-        side, x, y, ex, ey, cx, cy, angle, open, cuffAngle,
-        wx: cx + side * reachToCuff * cos(cuffAngle), wy: cy + reachToCuff * sin(cuffAngle),
+        side, x, y, ex, ey, cx, cy, angle, open,
+        wx: cx + side * 22 * cos(angle + 0.38), wy: cy + 22 * sin(angle + 0.38),
         grasp: max(p.grip * p.hug, p.eat, p.busy) * (1 - open),
       };
     });
@@ -111,22 +101,14 @@ const PortraitHands = (() => {
       });
     }
 
-    function hand(a, winter) {
+    function hand(a) {
       // Use the actual texture even while waving. Keep the cream highlight
       // and pink underside facing the light as the cuff rotates underneath.
       const { x, y, cx, cy, side, angle, open, grasp } = a;
       const scaleX = 1 + 0.038 * open - 0.036 * grasp;
       const scaleY = 1 + 0.048 * open + 0.019 * grasp;
       pose(x, y, side * angle, cx - x, cy - y, scaleX, scaleY,
-        () => {
-          if (winter) {
-            // Only the painted palm is visible beyond the fleece cuff.
-            ctx.beginPath();
-            ctx.ellipse(x, y, 27, 27.5, 0, 0, 2 * Math.PI);
-            ctx.clip();
-          }
-          draw(side > 0 ? 'handR' : 'handL');
-        });
+        () => draw(side > 0 ? 'handR' : 'handL'));
       if (open > 0.001) {
         local(cx, cy, angle - 1.25, scaleX, scaleY, () => {
           // Rounded, joined fingertips. No long fingers or hard knuckle lines.
@@ -222,12 +204,13 @@ const PortraitHands = (() => {
       });
     }
 
-    return (p, { arms, toy }, winter) => {
-      if (!winter) arms.forEach(sleeve);
+    function paint(p) {
+      const { arms, toy } = layout(p);
+      arms.forEach(sleeve);
       prop(toy, p);
-      arms.forEach(a => hand(a, winter));
-      if (winter) arms.forEach(winter.cuff);
-    };
+      arms.forEach(hand);
+    }
+    return { paint, prop };
   }
 
   return { layout, create };

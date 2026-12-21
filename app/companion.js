@@ -27,9 +27,11 @@ const Companion = (() => {
         s.direction = dir;
         s.close = null;
         const i = s.swing;
-        const half = run ? 44 : 33;
-        const offset = (i ? 1 : -1) * 7;
-        const span = Math.max(16, half + dir * (s.feet[1 - i].x + offset));
+        // Separate foot lanes: a front-facing character can take short
+        // side steps without the two boots trading places every stride.
+        const half = run ? 17 : 13.5;
+        const offset = (i ? 1 : -1) * 20;
+        const span = Math.max(8, half + dir * (s.feet[1 - i].x + offset));
         s.support = { from: { ...s.feet[i] }, span, done: 0, target: dir * half + offset };
       }
       const foot = s.feet[s.swing], other = s.feet[1 - s.swing];
@@ -43,8 +45,8 @@ const Companion = (() => {
       other.up *= 1 - a;
       other.roll *= 1 - a;
       foot.x = mix(step.from.x, step.target + dir * step.span, a) - dir * step.done;
-      foot.up = (1 - a) * step.from.up + (run ? 38 : 23) * arc ** 2 * (1.22 - 0.44 * u);
-      foot.roll = (1 - a) * step.from.roll + dir * arc * (0.17 + (run ? 0.84 : 0.46) * cos(PI * u));
+      foot.up = (1 - a) * step.from.up + (run ? 30 : 18) * arc ** 2 * (1.22 - 0.44 * u);
+      foot.roll = (1 - a) * step.from.roll + dir * arc * (0.13 + (run ? 0.54 : 0.30) * cos(PI * u));
       if (u > 1 - 1e-8) {
         s.support = null;
         s.swing = 1 - s.swing;
@@ -120,7 +122,7 @@ const Companion = (() => {
     const sit = follow('sit', perching ? 1 : 0, perching ? 9 : 14);
     const sleep = follow('sleep', +asleep, 6);
     const pet = follow('pet', input.pat ? 1 : 0, 15);
-    const hug = follow('hug', perching && (asleep || actT > 0.3) ? 1 : 0, perching ? 7.5 : 10);
+    const hug = follow('hug', perching && (asleep || actT > 0.3) ? 1 : 0, perching ? 7.5 : 8.2);
     const carry = follow('carry', +!!held, 20);
     const fall = follow('fall', +!!falling, 25);
     // Load the weight, reach out and recover. On interruption the same
@@ -128,8 +130,8 @@ const Companion = (() => {
     const waving = key === 'hello' && !held && !falling;
     const greet = (a, b, c, d) => waving ? pulse(age, a, b, c, d) : 0;
     const prep = follow('prep', greet(0, 0.10, 0.12, 0.28), 32);
-    const hello = follow('wave', greet(0.11, 0.44, 1.82, 2.30), waving ? 28 : 10);
-    const open = follow('open', greet(0.19, 0.44, 1.78, 2.12), 23);
+    const hello = follow('wave', greet(0.11, 0.44, 1.82, 2.30), waving ? 28 : 7);
+    const open = follow('open', greet(0.19, 0.44, 1.78, 2.12), waving ? 23 : 13);
     const sweep = follow('sweep', waving ? greetingArc(age) : 0, waving ? 32 : 13);
     const wrist = follow('wrist', sweep, 23);
     const balance = follow('balance', hello - 0.54 * prep + 0.40 * sweep, 14);
@@ -168,9 +170,10 @@ const Companion = (() => {
     const [l, r] = s.feet;
     const stepHeight = (r.up + l.up) / (run ? 38 : 23);
     const airborne = follow('bob', stepHeight, run ? 50 : 36);
-    const swing = follow('swing', clamp((r.x - l.x - 14) / 68, -1, 1) * dirWeight, 29);
+    const swing = follow('swing', clamp((r.x - l.x - 40) / (run ? 34 : 27), -1, 1) * dirWeight, 29);
+    const weight = follow('weight', (l.up - r.up) / (run ? 30 : 18), 28);
     const lean = follow('lean', walking ? dir * (run ? 0.164 : 0.07) : 0, 12);
-    const waistX = -6 * balance + beat * 13 + 2.2 * sin(1.45 * t) + 0.12 * (l.up - r.up) + busy * 3 * sin(34 * t);
+    const waistX = 4 * weight - 6 * balance + beat * 13 + 2.2 * sin(1.45 * t) + 0.12 * (l.up - r.up) + busy * 3 * sin(34 * t);
     const waistY = 68 * sit + bounce + squat - (run ? 12 : 6) * airborne + 4 * sin(t * 12) * pet + 4 * pet
       - pose.breath * 1.6 - 6 * stretch + 2 * chew - 6 * beat ** 2;
     const tilt = -0.055 * balance - lean - 0.11 * beat - 0.07 * look - 0.03 * sin(t * 1.8) + tap * 0.16 * dir;
@@ -182,6 +185,10 @@ const Companion = (() => {
     const hair = wind + 52 * (balance - lag) + pose.hair[0] * 0.38 + sin(2.4 * t) * 5;
     const hem = 7 * (balance - lag) + 0.36 * pose.skirt[0] - 12 * lean + 4 * swing + beat * 5;
     const tail = follow('tail', 1.18 - 2.4 * ease((turn - 0.26) / 0.91), 11);
+    // Follow-through from the neck to the locks, then to the hat ties.
+    const nod = follow('nod', 0.62 * headTilt - 0.035 * weight, 20);
+    const locks = follow('locks', nod + hair * 0.0015 - 0.065 * swing, 12);
+    const ties = follow('ties', locks + 0.09 * swing - 0.12 * (balance - lag), 10);
     const feet = s.feet.map((f, i) => {
       const side = i ? 1 : -1;
       const kick = side * sin(m.kick);
@@ -192,11 +199,11 @@ const Companion = (() => {
       };
     });
     return {
-      t, key, age, turn, headTurn, headTilt, waistX, waistY, tilt, headX, headY, feet, hair, hem, tail, swing,
+      t, key, age, turn, headTurn, headTilt, waistX, waistY, tilt, headX, headY, feet, hair, hem, tail, swing, weight, nod, locks, ties,
       sit, sleep, hug, carry, fall, beat, hello, prep, open, sweep, wrist, balance, lag, smileEyes, grip, eat, think, chew, bite, busy, pet, stretch, tap, joy,
       rise: 58 * flight, tuck, look, focus, glanceX, glanceY, blink, wind, dirWeight, pose, run,
       active: (waving && age < 2.65) || !!s.close || s.jump < 1 || pointing || walking || falling || landed < 0.5
-        || ['sit', 'sleep', 'pat', 'pet', 'turn', 'yaw', 'reach', 'hug', 'wave', 'prep', 'open', 'sweep', 'wrist', 'balance', 'lag', 'bounce', 'greetEyes', 'grip', 'eyes', 'look', 'busy', 'eat', 'bite', 'joy', 'carry'].some(k => absSpeed(s.joints[k]) > 0.12),
+        || ['sit', 'sleep', 'pat', 'pet', 'turn', 'yaw', 'reach', 'hug', 'nod', 'locks', 'ties', 'wave', 'prep', 'open', 'sweep', 'wrist', 'balance', 'lag', 'bounce', 'greetEyes', 'grip', 'eyes', 'look', 'busy', 'eat', 'bite', 'joy', 'carry'].some(k => absSpeed(s.joints[k]) > 0.12),
     };
   }
 

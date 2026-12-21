@@ -320,7 +320,7 @@ function stepWalk(dt) {
     w.pause = character ? 0.30 : 0.16;
     return;
   }
-  const pace = compact ? (w.act === 'run' ? 3.15 : 2.25) : 1;
+  const pace = compact && w.act === 'run' ? 1.44 : 1;
   const speed = Motion.walkSpeed(w.act, w.speed, w.left - w.acc, petH * pace, dt);
   w.acc = Math.min(w.left, w.acc + (w.speed + speed) * dt / 2);
   w.speed = speed;
@@ -1004,7 +1004,18 @@ async function start() {
           const image = new Image();
           image.src = init.portrait;
           await image.decode();
-          character = Portrait.create(frameCanvas, image, init.outfit);
+          let atlas = null;
+          if (init.winterAtlas) {
+            try {
+              const parts = new Image();
+              parts.src = init.winterAtlas;
+              await parts.decode();
+              if (WinterOutfit.valid(parts)) atlas = parts;
+            } catch (error) {
+              console.warn('Winter illustration unavailable', error);
+            }
+          }
+          character = Portrait.create(frameCanvas, image, init.outfit, atlas);
           petEl.classList.add('portrait');
         } catch (error) {
           console.warn('Using fallback whale drawing', error);

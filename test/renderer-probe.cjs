@@ -18,6 +18,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('pet:cursor', () => null);
   ipcMain.handle('pet:init', () => ({
     companion, outfit,
+    winterAtlas: companion ? 'data:image/webp;base64,' + fs.readFileSync(path.join(root, 'app/winter.webp'), 'base64') : null,
     portrait: companion ? 'data:image/webp;base64,' + fs.readFileSync(path.join(root, 'app/whale.webp'), 'base64') : null,
     states: STATES, moreLines: MORE_LINES, eventLines: EVENT_LINES, rigs: RIGS, sprites,
     roam: false, geometry: { petW: 204, petH: 300, floor: 18 },
@@ -43,11 +44,15 @@ app.whenReady().then(async () => {
       // Read the shipped WebP in Chromium. Whites enclosed by ink stay
       // opaque, while the desktop and the spaces inside curls show through.
       const ref = new Image();
-      const { portrait, outfit } = await window.pet.init();
+      const { portrait, outfit, winterAtlas } = await window.pet.init();
       if (character.outfit !== outfit) throw Error('wrong outfit at startup');
       const winter = outfit === 'winter';
       ref.src = portrait;
       await ref.decode();
+      const atlas = new Image();
+      atlas.src = winterAtlas;
+      await atlas.decode();
+      if (!WinterOutfit.valid(atlas)) throw Error('bad winter atlas');
       const art = Portrait.layers(ref);
       const alpha = (name, x, y) => {
         const part = art[name];
@@ -70,7 +75,7 @@ app.whenReady().then(async () => {
       }
       // Sample both palms during the greeting and in front of the plush.
       const probe = document.createElement('canvas');
-      const model = Portrait.create(probe, ref, outfit);
+      const model = Portrait.create(probe, ref, outfit, atlas);
       const motionTest = Motion.create(() => 0.5);
       const tick = (sprite, act, frames) => {
         let pose;
@@ -81,26 +86,30 @@ app.whenReady().then(async () => {
           });
           pose = model.render(motionTest, 1/24, { dir: -1, width: 204, height: 300, travel: 0 });
         }
-        const tilt = 0.26 * pose.tilt - 0.018 * pose.balance;
+        const painted = model.outfit === 'winter';
+        const rig = painted ? WinterOutfit.layout(pose) : PortraitHands.layout(pose);
+        const tilt = painted ? rig.tilt : 0.26 * pose.tilt - 0.018 * pose.balance;
+        const dx = painted ? rig.dx : 1.7 * pose.waistX + 0.5 * pose.hem;
+        const dy = painted ? rig.dy : (pose.waistY - 68 * pose.sit)*1.12 + 37 * pose.sit;
+        const oy = painted ? 646 : 656;
         const pixel = (x, y) => {
-          const scale = probe.height / 1.24 / 957 * (winter ? WinterOutfit.scale : 1);
-          const u = 397 + 1.7 * pose.waistX + 0.5 * pose.hem + (x-397)*Math.cos(tilt) - (y-656)*Math.sin(tilt);
-          const v = 656 + (pose.waistY - 68 * pose.sit)*1.12 + 37 * pose.sit + (x-397)*Math.sin(tilt) + (y-656)*Math.cos(tilt);
+          const scale = probe.height / 1.24 / 957;
+          const u = 397 + dx + (x-397)*Math.cos(tilt) - (y-oy)*Math.sin(tilt);
+          const v = oy + dy + (x-397)*Math.sin(tilt) + (y-oy)*Math.cos(tilt);
           return probe.getContext('2d').getImageData(Math.floor(probe.width/2 + scale*(u-412)), Math.floor(probe.height / 1.24 * 1.18 + scale*(v-895)), 1, 1).data;
         };
-        return { ...PortraitHands.layout(pose, winter), pixel };
+        return { ...rig, pixel };
       };
       const skin = ([r,g,b,a]) => r > 209 && r > b && g > 152 && a > 240;
       const wave = tick('hello', '', 15);
       const a = wave.arms[1];
       for (const h of wave.arms) {
-        // On the lowered arm, only fingertips extend past the long cuff.
-        const tip = winter && h.side < 0 ? 19 : 0;
-        if (!skin(wave.pixel(h.cx - h.side * tip * Math.cos(h.cuffAngle),
-                             h.cy - tip * Math.sin(h.cuffAngle)))) throw Error('missing painted palm');
+        if (!skin(wave.pixel(h.cx, h.cy))) throw Error('missing painted palm');
       }
-      if (!skin(wave.pixel(a.cx + 18 * Math.sin(a.angle - 1.25),
-                           a.cy - 18 * Math.cos(a.angle - 1.25)))) throw Error('missing raised fingertips');
+      const finger = winter ? a.angle : a.angle - 1.25;
+      const tip = winter ? 12 : 18;
+      if (!skin(wave.pixel(a.cx + tip * Math.sin(finger),
+                           a.cy + (winter ? 1 : -1) * tip * Math.cos(finger)))) throw Error('missing raised fingertips');
       if (winter) {
         for (const h of wave.arms) {
           const [r,g,b] = wave.pixel(h.wx, h.wy);
