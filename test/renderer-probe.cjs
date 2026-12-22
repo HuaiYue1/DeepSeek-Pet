@@ -24,6 +24,7 @@ app.whenReady().then(async () => {
     roam: false, geometry: { petW: 204, petH: 300, floor: 18 },
   }));
   ipcMain.handle('pet:where', () => ({}));
+  ipcMain.handle('pet:drag-end', () => ({ moved: false }));
   let movedTotal = 0;
   ipcMain.handle('pet:walk', (_, moved) => {
     movedTotal += moved;
@@ -172,6 +173,26 @@ app.whenReady().then(async () => {
       noticeCursor({x: -0.3, y: 0});
       if (walking) throw Error('ignored follow gap');
       followUntil = senses.patUntil = 0;
+    }
+    // Chromium dispatches dblclick before the mouseup IPC reply returns.
+    // The reply must not turn feeding back into a single-click jump.
+    clicks = [];
+    show('idle', { ms: 0, quiet: true });
+    for (let i = 0; i < 30; i++) drawCharacter(1 / 30);
+    const body = petEl.getBoundingClientRect();
+    const point = { clientX: body.left + body.width / 2, clientY: body.top + body.height / 2 };
+    for (const [i, expected] of ['happy', 'eat', 'sideeye', 'sideeye', 'busy'].entries()) {
+      const options = { ...point, detail: i + 1, bubbles: true };
+      petEl.dispatchEvent(new MouseEvent('mousedown', options));
+      petEl.dispatchEvent(new MouseEvent('mouseup', options));
+      if (i === 1) petEl.dispatchEvent(new MouseEvent('dblclick', options));
+      const deadline = performance.now() + 2000;
+      while (clicks.length !== (i + 1) % 5 && performance.now() < deadline) {
+        await new Promise(r => setTimeout(r, 5));
+      }
+      if (current !== expected || (i === 1 && petEl.dataset.act !== 'munch')) {
+        throw Error('click ' + (i + 1) + ': expected ' + expected + ', got ' + current);
+      }
     }
     // A minimized or hidden Windows runner need not deliver display ticks.
     // Advance the real frame callback at 60 Hz, yielding for each IPC reply.

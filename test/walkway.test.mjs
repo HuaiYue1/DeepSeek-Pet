@@ -39,17 +39,29 @@ test('without crossing screens she stops at the edge between them', () => {
   assert.equal(bodyLeft(s) + 204, 1920);
 });
 
-test('standing on the taskbar, she walks on to the next screen onto its floor', () => {
+test('even the last five pixels of a walk land her on the new floor in both directions', () => {
   const s = walkStep(at(1920 - 204, 1040), 5, pet, [A, B], true);
-  assert.equal(bodyLeft(s), 1920 - 204 + 5);
+  assert.equal(bodyLeft(s), 1920);
   assert.equal(feet(s), 990); // B's bottom edge
   assert.equal(s.hop, true);
+  assert.equal(surroundings({ ...size, ...s }, pet, [A, B], true).display, B);
   // once over there she just keeps walking, and back again the other way
-  const on = walkStep(at(1930, 990), 5, pet, [A, B], true);
-  assert.deepEqual([bodyLeft(on), feet(on), on.hop], [1935, 990, false]);
+  const on = walkStep({ ...size, ...s }, 5, pet, [A, B], true);
+  assert.deepEqual([bodyLeft(on), feet(on), on.hop], [1925, 990, false]);
   const back = walkStep(at(1921, 990), -5, pet, [A, B], true);
-  assert.equal(bodyLeft(back), 1916);
+  assert.equal(bodyLeft(back) + pet.w, 1920);
   assert.equal(feet(back), 1040); // back on A's taskbar
+  assert.equal(surroundings({ ...size, ...back }, pet, [A, B], true).display, A);
+});
+
+test('level floors keep a continuous stride at the seam', () => {
+  const level = display(3, 1920, 0, 1280, 1040);
+  let win = at(1920 - pet.w, 1040);
+  for (let i = 0; i < 60; i++) {
+    const step = walkStep(win, 5, pet, [A, level], true);
+    assert.deepEqual(step, { x: win.x + 5, y: win.y, hop: false });
+    win = { ...size, ...step };
+  }
 });
 
 test('in mid-air she keeps her height on the next screen if it fits', () => {

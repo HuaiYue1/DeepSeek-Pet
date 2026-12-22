@@ -896,10 +896,12 @@ window.addEventListener('mouseup', async (e) => {
   pressed = false;
   const { moved, falling: air } = await window.pet.dragEnd();
   if (dragging) setDown(air);
-  else if (!moved) click();
+  else if (!moved) click(e.detail);
 });
 
-function click() {
+// Use the native click count, but only after the main process has ruled
+// out a drag. A separate dblclick handler races the async mouseup above.
+function click(detail = 1) {
   const now = Date.now();
   clicks = clicks.filter((t) => now - t < POKE_WINDOW);
   clicks.push(now);
@@ -911,14 +913,14 @@ function click() {
     fx('sweat', 4, 300);
   } else if (clicks.length >= SIDEEYE_CLICKS) {
     if (current !== 'sideeye') show('sideeye', { ms: 3200 });
+  } else if (detail === 2 && clicks.length === 2) {
+    munch();
   } else if (current !== 'busy') {
     if (compact) jump();
     else show('happy', { ms: 3200 });
     fx('heart', 3, 150);
   }
 }
-
-petEl.addEventListener('dblclick', munch);
 
 document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
@@ -941,6 +943,11 @@ window.pet.onCommand((cmd) => {
   if (cmd.type === 'land') {
     falling = false;
     landedAt = performance.now();
+  } else if (cmd.type === 'relocated') {
+    followUntil = 0;
+    stopWalking();
+    travel = 0;
+    senses.pointer = null;
   } else if (cmd.type === 'outfit') {
     character?.setOutfit?.(cmd.outfit);
   } else if (cmd.type === 'sit') {
