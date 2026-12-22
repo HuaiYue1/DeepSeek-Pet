@@ -24,6 +24,7 @@ app.whenReady().then(async () => {
     roam: false, geometry: { petW: 204, petH: 300, floor: 18 },
   }));
   ipcMain.handle('pet:where', () => ({}));
+  ipcMain.handle('pet:drag-end', () => ({ moved: false }));
   let movedTotal = 0;
   ipcMain.handle('pet:walk', (_, moved) => {
     movedTotal += moved;
@@ -92,13 +93,16 @@ app.whenReady().then(async () => {
         const dx = painted ? rig.dx : 1.7 * pose.waistX + 0.5 * pose.hem;
         const dy = painted ? rig.dy : (pose.waistY - 68 * pose.sit)*1.12 + 37 * pose.sit;
         const oy = painted ? 646 : 656;
-        const pixel = (x, y) => {
+        const sample = (u, v) => {
           const scale = probe.height / 1.24 / 957;
-          const u = 397 + dx + (x-397)*Math.cos(tilt) - (y-oy)*Math.sin(tilt);
-          const v = oy + dy + (x-397)*Math.sin(tilt) + (y-oy)*Math.cos(tilt);
           return probe.getContext('2d').getImageData(Math.floor(probe.width/2 + scale*(u-412)), Math.floor(probe.height / 1.24 * 1.18 + scale*(v-895)), 1, 1).data;
         };
-        return { ...rig, pixel };
+        const pixel = (x, y) => {
+          const u = 397 + dx + (x-397)*Math.cos(tilt) - (y-oy)*Math.sin(tilt);
+          const v = oy + dy + (x-397)*Math.sin(tilt) + (y-oy)*Math.cos(tilt);
+          return sample(u, v);
+        };
+        return { ...rig, pixel, sample };
       };
       const skin = ([r,g,b,a]) => r > 209 && r > b && g > 152 && a > 240;
       const wave = tick('hello', '', 15);
@@ -123,12 +127,25 @@ app.whenReady().then(async () => {
       const blue = hug.pixel(hug.toy.x - 20, hug.toy.y - 30);
       if (blue[2] - blue[0] < 40) throw Error('missing whale');
       if (winter) {
+        for (const foot of hug.feet) {
+          const [r, , b, a] = hug.sample(foot.x, foot.y - 18);
+          if (a < 230 || b - r < 30) throw Error('seated boot hidden by coat');
+        }
         model.setOutfit('maid');
         const swap = tick('idle', 'sit', 1);
         if (swap.toy.size < 0.98 || model.outfit !== 'maid') throw Error('outfit change interrupted hug');
         model.setOutfit('winter');
         const restore = tick('idle', 'sit', 1);
         if (restore.toy.size < 0.98 || model.outfit !== 'winter') throw Error('winter restore interrupted hug');
+      }
+      // The notch must remove only the token, not the coat beneath it.
+      const gold = ([r,g,b,a]) => r > 200 && g > 130 && r - b > 60 && a > 230;
+      const before = tick('eat', 'munch', 22);
+      if (!gold(before.pixel(before.toy.x, before.toy.y - 45))) throw Error('missing token');
+      const after = tick('eat', 'munch', 22);
+      const notch = after.pixel(after.toy.x, after.toy.y - 45);
+      if (gold(notch) || notch[3] < 230 || !gold(after.pixel(after.toy.x + 22, after.toy.y - 6))) {
+        throw Error('incorrect bite mask');
       }
     }
     const names = Object.keys(states);
@@ -172,6 +189,26 @@ app.whenReady().then(async () => {
       noticeCursor({x: -0.3, y: 0});
       if (walking) throw Error('ignored follow gap');
       followUntil = senses.patUntil = 0;
+    }
+    // Chromium dispatches dblclick before the mouseup IPC reply returns.
+    // The reply must not turn feeding back into a single-click jump.
+    clicks = [];
+    show('idle', { ms: 0, quiet: true });
+    for (let i = 0; i < 30; i++) drawCharacter(1 / 30);
+    const body = petEl.getBoundingClientRect();
+    const point = { clientX: body.left + body.width / 2, clientY: body.top + body.height / 2 };
+    for (const [i, expected] of ['happy', 'eat', 'sideeye', 'sideeye', 'busy'].entries()) {
+      const options = { ...point, detail: i + 1, bubbles: true };
+      petEl.dispatchEvent(new MouseEvent('mousedown', options));
+      petEl.dispatchEvent(new MouseEvent('mouseup', options));
+      if (i === 1) petEl.dispatchEvent(new MouseEvent('dblclick', options));
+      const deadline = performance.now() + 2000;
+      while (clicks.length !== (i + 1) % 5 && performance.now() < deadline) {
+        await new Promise(r => setTimeout(r, 5));
+      }
+      if (current !== expected || (i === 1 && petEl.dataset.act !== 'munch')) {
+        throw Error('click ' + (i + 1) + ': expected ' + expected + ', got ' + current);
+      }
     }
     // A minimized or hidden Windows runner need not deliver display ticks.
     // Advance the real frame callback at 60 Hz, yielding for each IPC reply.

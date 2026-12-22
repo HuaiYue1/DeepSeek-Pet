@@ -177,3 +177,37 @@ test('an interrupted wave, bite or hug never teleports the hands', () => {
     }
   }
 });
+
+test('the winter token reaches the mouth without covering the eyes, then keeps its bite mark', () => {
+  for (const fps of [24, 60, 120]) {
+    const tick = driver(fps, true);
+    const frames = Array.from({ length: 2 * fps }, () => tick('eat', 'munch'));
+    const bite = frames[fps];
+    const { headY, headAngle, tilt, dy, toy } = bite;
+    const top = 646 + dy + (toy.x - 397) * Math.sin(tilt) + (toy.y - 646) * Math.cos(tilt) - 61;
+    const mouth = headY - 44 * Math.cos(headAngle);
+    assert.ok(Math.abs(top - mouth) < 20 && top > headY - 68);
+    assert.ok(bite.p.blink > 0.95 && bite.toy.size > 0.99);
+    assert.equal(frames[Math.floor(0.9 * fps)].p.bitten, 0);
+    assert.ok(frames.at(-1).toy.y > toy.y + 90 && frames.at(-1).p.bitten === 1);
+    for (const { arms } of frames) for (const arm of arms) {
+      assert.ok(Math.hypot(arm.wx - arm.ex, arm.wy - arm.ey) <= 76.001);
+    }
+    assert.equal(tick('idle').p.bitten, 1);
+    assert.equal(tick('eat', 'munch').p.bitten, 0);
+  }
+});
+
+test('winter sitting brings the boots forward and lowers the coat before gathering the whale', () => {
+  const tick = driver(60, true);
+  const standing = tick('idle');
+  const frames = Array.from({ length: 90 }, () => tick('idle', 'sit'));
+  const seated = frames.at(-1);
+  assert.ok(frames[17].dy > standing.dy + 80 && frames[17].toy.size === 0);
+  assert.ok(seated.dy - standing.dy > 100 && seated.dy - standing.dy < 120);
+  assert.ok(seated.feet[0].angle > 0.2 && seated.feet[1].angle < -0.2);
+  assert.ok(seated.toy.size > 0.99 && seated.toy.y < frames[34].toy.y - 65);
+  for (let i = 0; i < 60; i++) tick('idle');
+  const awake = tick('idle');
+  assert.ok(Math.abs(awake.dy) < 3 && awake.toy.size === 0);
+});

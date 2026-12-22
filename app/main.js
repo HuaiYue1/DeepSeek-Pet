@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STATES, MORE_LINES, EVENT_LINES, RIGS } from '../art/states.mjs';
 import { canInstallUpdate, installWindowsUpdate, isNewer, latestRelease } from './update.js';
-import { landing, dropPosition } from './desk.js';
+import { bodySize, dropPosition, fitPosition, home, hopPosition, landing } from './desk.js';
 import { surroundings, walkStep } from './walkway.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -44,6 +44,7 @@ let drop = null;
 let drag = null;
 let hop = null; // hopping between screens: the timer moving her
 let saveTimer = null;
+let displayTimer = null;
 let update = null;
 let releaseCheck = null;
 let manualUpdate = '';
@@ -110,21 +111,11 @@ function geometry(size = settings.size) {
   return { petW, petH, floor, width, height: BUBBLE_ROOM + petH + floor };
 }
 
-// Keep the window on some screen, e.g. after a monitor was unplugged.
-function onScreen(x, y, width, height) {
-  const area = screen.getDisplayMatching({ x, y, width, height }).workArea;
-  return {
-    x: Math.min(Math.max(x, area.x - width / 2), area.x + area.width - width / 2),
-    y: Math.min(Math.max(y, area.y), area.y + area.height - height / 2),
-  };
-}
-
 function createWindow() {
   const g = geometry();
-  const area = screen.getPrimaryDisplay().workArea;
-  const start = settings.x == null
-    ? { x: area.x + area.width - g.width - 40, y: area.y + area.height - g.height + g.floor }
-    : onScreen(settings.x, settings.y, g.width, g.height);
+  const start = Number.isSafeInteger(settings.x) && Number.isSafeInteger(settings.y)
+    ? fitPosition(settings, g, settings.companion, screen.getAllDisplays())
+    : home(screen.getPrimaryDisplay().workArea, g);
 
   win = new BrowserWindow({
     width: g.width,
@@ -177,12 +168,11 @@ function resize(size) {
   const g = geometry(size);
   settings.size = size;
   // keep her feet where they were
-  win.setBounds({
+  const pos = fitPosition({
     x: Math.round(before.x + (before.width - g.width) / 2),
     y: before.y + before.height - old.floor - (g.height - g.floor),
-    width: g.width,
-    height: g.height,
-  });
+  }, g, settings.companion, screen.getAllDisplays());
+  win.setBounds({ ...pos, width: g.width, height: g.height });
   saveSettings();
   send({ type: 'geometry', geometry: g });
 }
@@ -207,6 +197,51 @@ function setOnTop(onTop) {
 function toggleVisible() {
   if (win.isVisible()) win.hide();
   else win.showInactive();
+}
+
+// A tray command works even when the pet is hidden or unreachable. Look
+// up the id again since a display may disappear while the menu is open.
+function moveToDisplay(id) {
+  const target = screen.getAllDisplays().find(d => d.id === id) ?? screen.getPrimaryDisplay();
+  if (drag) send({ type: 'drag-end', moved: finishDrag() });
+  stopFlight();
+  const g = geometry();
+  win.setBounds({ ...home(target.workArea, g), width: g.width, height: g.height });
+  send({ type: 'relocated' });
+  win.showInactive();
+  saveSettings();
+}
+
+function displayMenu() {
+  const primary = screen.getPrimaryDisplay().id;
+  const displays = screen.getAllDisplays().sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y);
+  if (displays.length < 2) return { label: '回到主屏幕', click: () => moveToDisplay(primary) };
+  return {
+    label: '移到屏幕',
+    submenu: displays.map((d, i) => ({
+      label: `屏幕 ${i + 1}${d.id === primary ? '（主屏幕）' : ''} · ${d.label || d.bounds.width + ' × ' + d.bounds.height}`,
+      click: () => moveToDisplay(d.id),
+    })),
+  };
+}
+
+// Unplugging a monitor can fire several events. Let a drag or jump finish
+// before correcting the position, and never unhide the pet automatically.
+function displaysChanged() {
+  clearTimeout(displayTimer);
+  displayTimer = setTimeout(() => {
+    if (!win || win.isDestroyed()) return;
+    if (drag || drop || hop) return displaysChanged();
+    const displays = screen.getAllDisplays();
+    if (!displays.length) return;
+    refreshTray();
+    const b = win.getBounds(), g = geometry();
+    const pos = fitPosition(b, g, settings.companion, displays);
+    if (pos.x === b.x && pos.y === b.y) return;
+    win.setBounds({ ...pos, width: g.width, height: g.height });
+    send({ type: 'relocated' });
+    saveSettings();
+  }, 200);
 }
 
 function chooseArt(companion, outfit = settings.outfit) {
@@ -251,6 +286,7 @@ function contextMenu() {
       label: '大小',
       submenu: Object.entries(SIZES).map(([key, s]) => ({ label: s.label, type: 'radio', checked: settings.size === key, click: () => resize(key) })),
     },
+    displayMenu(),
     ...(settings.companion ? [{
       label: '松手后落到桌面底部', type: 'checkbox', checked: settings.gravity,
       click: item => { settings.gravity = item.checked; saveSettings(); },
@@ -278,13 +314,18 @@ function createTray() {
   const icon = nativeImage.createFromPath(path.join(here, 'tray.png'));
   tray = new Tray(icon);
   tray.setToolTip('DeepSeek-Pet');
+  refreshTray();
+  if (!isMac) tray.on('click', toggleVisible);
+}
+
+function refreshTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '显示 / 隐藏', click: toggleVisible },
+    displayMenu(),
     { label: '说点什么', click: () => send({ type: 'say' }) },
     { type: 'separator' },
     { label: '退出', click: () => app.quit() },
   ]));
-  if (!isMac) tray.on('click', toggleVisible);
 }
 
 // ---------------------------------------------------------------- updates
@@ -414,8 +455,7 @@ function follow() {
   win.setBounds({ x, y, width: drag.width, height: drag.height });
 }
 
-ipcMain.on('pet:drag-start', () => {
-  finishDrag();
+function stopFlight() {
   if (drop) {
     clearInterval(drop);
     drop = null;
@@ -425,6 +465,11 @@ ipcMain.on('pet:drag-start', () => {
     clearInterval(hop); // caught in mid-hop
     hop = null;
   }
+}
+
+ipcMain.on('pet:drag-start', () => {
+  finishDrag();
+  stopFlight();
   const cursor = screen.getCursorScreenPoint();
   const { x, y, width, height } = win.getBounds();
   drag = { cursor, x, y, width, height, at: [x, y], moved: false, tick: Date.now() };
@@ -460,7 +505,8 @@ function releaseDrag() {
       send({ type: 'land' });
     }
   }, 16);
-  return { moved, falling: true };
+  // Let the legs anticipate contact. Only the actual last move sends land.
+  return { moved, falling: true, dropMs: duration };
 }
 
 ipcMain.handle('pet:drag-end', releaseDrag);
@@ -487,7 +533,7 @@ ipcMain.handle('pet:walk', (_e, dx) => {
   if (drag || !win || !Number.isFinite(dx)) return { moved: 0 };
   const b = win.getBounds();
   const g = geometry();
-  const pet = { w: settings.companion ? Math.round(g.petH * 0.95) : g.petW, h: g.petH, floor: g.floor };
+  const pet = bodySize(g, settings.companion);
   const to = walkStep({ ...b, width: g.width, height: g.height }, dx, pet, screen.getAllDisplays(), settings.crossScreens);
   if (to.hop) return { moved: to.x - b.x, hop: hopTo(b, to, g) };
   if (to.x !== b.x) {
@@ -501,13 +547,10 @@ ipcMain.handle('pet:walk', (_e, dx) => {
 // A little jump in an arc from where she is to `to`; returns how long it takes.
 function hopTo(from, to, g) {
   const ms = 450;
-  const rise = 40 + Math.max(0, from.y - to.y); // higher when jumping up
-  const start = Date.now();
+  const start = performance.now();
   hop = setInterval(() => {
-    const t = Math.min(1, (Date.now() - start) / ms);
-    const x = from.x + (to.x - from.x) * t;
-    const y = from.y + (to.y - from.y) * t - rise * 4 * t * (1 - t);
-    win?.setBounds({ x: Math.round(x), y: Math.round(y), width: g.width, height: g.height });
+    const t = (performance.now() - start) / ms;
+    win?.setBounds({ ...hopPosition(from, to, t), width: g.width, height: g.height });
     if (t >= 1) {
       clearInterval(hop);
       hop = null;
@@ -522,7 +565,7 @@ function hopTo(from, to, g) {
 ipcMain.handle('pet:where', () => {
   if (!win) return {};
   const g = geometry();
-  const here = surroundings({ ...win.getBounds(), width: g.width, height: g.height }, { w: g.petW, h: g.petH, floor: g.floor },
+  const here = surroundings({ ...win.getBounds(), width: g.width, height: g.height }, bodySize(g, settings.companion),
     screen.getAllDisplays(), settings.roam && settings.crossScreens);
   return { onTaskbar: here.taskbar >= 20, roomLeft: here.roomLeft, roomRight: here.roomRight, left: here.left, right: here.right };
 });
@@ -546,6 +589,9 @@ if (!app.requestSingleInstanceLock()) {
     loadSprites();
     createWindow();
     createTray();
+    screen.on('display-added', displaysChanged);
+    screen.on('display-removed', displaysChanged);
+    screen.on('display-metrics-changed', displaysChanged);
     setTimeout(() => checkForUpdate(), 20000);
     setInterval(() => checkForUpdate(), 12 * 3600 * 1000);
   });
@@ -553,6 +599,7 @@ if (!app.requestSingleInstanceLock()) {
     clearInterval(drop);
     clearInterval(hop);
     clearInterval(drag?.timer);
+    clearTimeout(displayTimer);
     clearTimeout(saveTimer);
   });
   app.on('window-all-closed', () => app.quit());

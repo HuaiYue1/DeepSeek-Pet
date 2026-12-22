@@ -11,26 +11,32 @@ const WinterOutfit = (() => {
 
   function layout(p) {
     const dx = p.waistX * 1.48 + 0.35 * p.hem;
-    const dy = (p.waistY - 68 * p.sit) * 1.03 + 55 * p.sit;
-    const tilt = 0.33 * p.tilt + 0.022 * p.swing + 0.028 * p.beat - 0.013 * p.balance;
-    const headX = 397 + 1.14 * p.headX + 12 * sin(p.headTurn);
+    const dy = (p.waistY - 68 * p.sit) * 1.03 + 109 * p.sit + 15 * p.dip;
+    const tilt = 0.39 * p.tilt + 0.013 * p.swing + 0.028 * p.beat - 0.013 * p.balance;
+    const yaw = 0.37 * p.headTurn;
+    const shoulder = 0.29 * p.turn;
+    const headX = 397 + 1.14 * p.headX;
     const headY = 500 + dy + 38 * p.hug * (1 - p.hug) + 1.2 * (p.headY - p.waistY) + 12 * p.sleep + 7 * p.sit;
-    const headAngle = p.nod + 0.4 * tilt;
+    const headAngle = p.nod + 0.34 * tilt;
     const total = p.hug + p.eat + p.busy;
     // Let the hands meet at the lap before lifting the plush.
-    const hold = clamp(total + 0.48 * p.hug ** 2 * (1 - p.hug));
+    const hold = clamp(total + 0.48 * p.hug ** 2 * (1 - p.hug) + 0.30 * p.eat ** 2 * (1 - p.eat));
     const item = p.busy > p.eat && p.busy > p.hug ? 'busy' : p.hug > p.eat ? 'hug' : 'eat';
-    const toy = { item, size: ease((2 * p[item] - total) * 1.45),
-      x: 397 + 4 * p.look, y: 646 - 186 * p.bite - 6 * p.chew,
+    const size = item === 'hug' ? ease((2 * p.hug - total - 0.14) * 1.6) : ease((2 * p[item] - total) * 1.45);
+    const toy = { item, size,
+      x: 397 + 4 * p.look, y: 646 - 115 * p.bite - 8 * p.chew - 7 * p.taste,
       width: 1, height: 1, angle: 0.022 * sin(2.2 * p.t) };
     // Reach toward the lap, then gather the whale into the arms. The
     // contact points live on the plush so they also follow its breathing.
     const gather = ease((p.hug - 0.45) / 0.53);
     const approach = p.hug * (1 - gather);
     const dip = 4 * gather * (1 - gather);
-    const squeeze = p.grip * (0.75 + 0.25 * p.pose.breath);
-    toy.x += 14 * approach - 7 * p.hug;
-    toy.y += 86 * approach + 23 * dip - 24 * gather - 7 * squeeze - 4 * p.sleep;
+    const squeeze = p.grip * (0.75 + 0.25 * p.pose.breath + 0.55 * p.cuddle);
+    toy.x += 14 * approach - 7 * p.hug + 7 * p.bite;
+    // An interrupted hug can hand off directly to the next object without
+    // dipping all the way back to the lap first.
+    toy.y += (110 * approach + 31 * dip) * (1 - clamp(p.eat + p.busy))
+      - 34 * gather - 7 * squeeze - 4 * p.sleep;
     toy.angle -= 0.14 * dip + 0.07 * p.sleep;
     toy.width -= squeeze * 0.034;
     toy.height += squeeze * 0.025;
@@ -43,24 +49,31 @@ const WinterOutfit = (() => {
       const spread = max(p.tuck, p.carry, p.stretch);
       const joy = max(p.joy, p.pet);
       const breathing = 0.024 * sin(p.t * 2.6 + side) + 0.022 * p.pose.breath;
-      const ax = 397 + side * 107, ay = 548 + p.sit * 6;
+      const ax = 397 + side * 107 * cos(shoulder), ay = 548 + p.sit * 6;
+      const touch = side < 0 ? p.rub : p.tidy;
+      const fidget = 0.07 * sin(22 * p.t) * touch;
       // Animate the upper arm and forearm in angles, keeping both lengths
       // fixed through the wave. The wrist trails the elbow on each reversal.
       const upper = 0.48 + breathing - 0.17 * side * p.swing - 0.12 * p.prep
-        + 0.20 * side * p.beat + 0.72 * spread;
-      const elbow = mix(upper, 1.25 + 0.07 * p.sweep, lift);
+        + 0.20 * side * p.beat + 0.59 * spread + 0.13 * side * p.rock;
+      const elbow = mix(mix(upper, 1.25 + 0.07 * p.sweep, lift), side < 0 ? 2.45 : 1.92, touch);
       const free = 0.74 + breathing + side * (-0.30 * p.swing + 0.28 * p.beat)
-        + 0.81 * spread - (side < 0 ? 0.12 * p.balance : 0);
+        + 0.68 * spread + 0.16 * side * p.rock - (side < 0 ? 0.12 * p.balance : 0);
       const arc = mix(free, 2.76 - 0.44 * p.sweep, lift);
       const reach = clamp(max(hold, think, joy));
-      const ex = ax + side * 85 * mix(sin(elbow), 0.58 + 0.20 * joy, reach);
-      const ey = ay + 85 * mix(cos(elbow), 0.84 - 0.39 * joy - 0.45 * think, reach);
+      // Raise the elbows with the coin instead of stretching the sleeves.
+      const bend = 0.64 + 1.24 * p.bite;
+      let ex = ax + side * 85 * mix(sin(elbow), mix(0.58 + 0.20 * joy, sin(bend), p.bite), reach);
+      let ey = ay + 85 * mix(cos(elbow), mix(0.84 - 0.39 * joy - 0.45 * think, cos(bend), p.bite), reach);
       const waveAngle = arc + 0.41 * (p.sweep - p.wrist) * lift;
-      const angle = mix(waveAngle, -1.87 - 0.61 * p.bite - 0.6 * joy, reach);
-      const open = side > 0 ? p.open * (1 - reach) : 0;
+      const wrist = mix(waveAngle, side < 0 ? -2.25 : -2.95, touch);
+      const angle = mix(wrist, -1.87 - 0.61 * p.bite - 0.6 * joy, reach);
+      const open = side > 0 ? max(p.open, 0.6 * p.tidy) * (1 - reach) : 0;
       const palm = 34 + 9 * open;
-      let cx = ex + side * (76 * sin(arc) + palm * sin(waveAngle));
-      let cy = ey + 76 * cos(arc) + palm * cos(waveAngle);
+      // Bring the forearm up in front of the body. Interpolating the wrist
+      // through the full angular arc would fling the hand out past the hair.
+      let cx = mix(ex + side * (76 * sin(arc) + palm * sin(waveAngle)), side < 0 ? 321 : 608, touch) + side * 80 * fidget;
+      let cy = mix(ey + 76 * cos(arc) + palm * cos(waveAngle), side < 0 ? 421 : 412, touch) + 60 * fidget;
       cx = mix(cx, 397 + side * 99, joy);
       cy = mix(cy, 494 + side * 5 * p.beat, joy);
       cx = mix(cx, 352, think);
@@ -71,16 +84,23 @@ const WinterOutfit = (() => {
       cy = mix(cy, toy.y + u * sin(toy.angle) + v * cos(toy.angle), hold);
       const wx = cx - side * palm * sin(angle);
       const wy = cy - palm * cos(angle);
+      // Keep the contact point fixed and let the elbow follow it. A
+      // foreshortened forearm can look shorter, but never stretch.
+      const length = Math.hypot(wx - ex, wy - ey);
+      if (length > 76) {
+        ex = mix(wx, ex, 76 / length);
+        ey = mix(wy, ey, 76 / length);
+      }
       return { side, ax, ay, ex, ey, wx, wy, cx, cy, angle, open };
     });
     const feet = p.feet.map((f, i) => {
       const side = i ? 1 : -1;
       return {
         side, x: 397 + 78 * side + (f.x - side * 20) * 957 / 400,
-        y: 895 + (f.y - 376) * 1.32, angle: f.roll * 0.50,
+        y: 895 + (f.y - 376) * 1.32 - 4 * p.sit, angle: f.roll * 0.50 - side * 0.39 * p.sit,
       };
     });
-    return { dx, dy, tilt, headX, headY, headAngle, arms, feet, toy };
+    return { dx, dy, tilt, yaw, shoulder, headX, headY, headAngle, arms, feet, toy };
   }
 
   // Crop independently to prevent neighbouring sprites bleeding through at
@@ -153,7 +173,7 @@ const WinterOutfit = (() => {
     }
 
     function eyes(p) {
-      const smile = max(p.joy, p.pet, p.smileEyes);
+      const smile = max(p.joy, p.pet, p.smileEyes, p.taste, p.grip);
       const close = max(p.blink, p.key === 'sideeye' ? 0.45 : 0);
       const dx = p.glanceX * 6 + sin(p.headTurn) * 4 + (p.key === 'sideeye' ? 9 : 0);
       const dy = p.glanceY * 4 - p.think * 4 + 25 * p.hug * (1 - p.hug);
@@ -209,7 +229,7 @@ const WinterOutfit = (() => {
 
     function expression(p) {
       eyes(p);
-      const happy = max(p.hello, p.joy, p.pet * 0.46, p.chew * 0.65);
+      const happy = max(p.hello, p.joy, p.pet * 0.46, p.chew * 0.86, p.taste, p.grip * 0.45);
       const surprise = max(p.carry, p.key === 'aha' ? 1 : 0);
       if (max(happy, surprise, p.think, p.busy, p.sleep) < 0.025) return;
       ctx.save();
@@ -227,28 +247,44 @@ const WinterOutfit = (() => {
       ctx.restore();
     }
 
+    // Project a raised front and two receding side panels around the same
+    // vertical axis. The front stays rigid (eyes / buttons move together).
+    // Overlap each seam by one source pixel to avoid translucent cracks.
+    function panels(image, x, y, left, right, shift) {
+      const { width, height } = image;
+      ctx.drawImage(image, 0, 0, left + 1, height, x, y, left + shift + 1, height);
+      ctx.drawImage(image, right - 1, 0, width - right + 1, height,
+        x + right + shift - 1, y, width - right - shift + 1, height);
+      ctx.drawImage(image, left, 0, right - left, height, x + left + shift, y, right - left, height);
+    }
+
     const sleevePatch = source(827, 640, 60, 56);
     const headAt = (x, y) => ((x - 429) / 251) ** 2 + ((y - 269) / 216) ** 2 < 1;
     function paintHead(p, f) {
       let matrix;
-      place(f.headX, f.headY, f.headAngle, 1.048, 1, () => {
+      const shift = 90 * Math.tan(f.yaw);
+      place(f.headX, f.headY, f.headAngle, 1.048 * cos(f.yaw), 1, () => {
         ctx.translate(-430, -535);
         matrix = ctx.getTransform().inverse();
-        ctx.drawImage(head, 100, 0);
+        panels(head, 100, 0, 180, 480, shift);
         const lag = p.nod - p.locks;
-        place(422, 100, 0.32 * p.pose.ahoge + 0.23 * lag + 0.044 * sin(3.3 * p.t), 1, 1, () => {
+        place(422 + shift, 100, 0.32 * p.pose.ahoge + 0.23 * lag + 0.044 * sin(3.3 * p.t), 1, 1, () => {
           ctx.drawImage(spout, -113, -100);
         });
         for (const side of [-1, 1]) {
-          const left = side < 0, x = left ? 216 : 646, y = left ? 359 : 353;
-          place(x, y, 0, side, 1, () => {
+          const left = side < 0, y = left ? 359 : 353;
+          const x = left ? 216 + shift * 116 / 180 : 646 + shift * 123 / 189;
+          const width = 1 - side * shift / (left ? 180 : 189);
+          const tug = left ? 0 : p.tidy * (0.19 + 0.09 * sin(22 * p.t));
+          place(x, y, 0, side * width, 1, () => {
             path('M-9 1H9L12 48Q54 73 30 104Q14 133 -24 117Q-52 87 -11 52Z',
               shade(10, 116, '#343764', '#42548c'));
           });
-          place(x, y, 1.16 * (p.ties - p.nod) + 0.037 * sin(2.8 * p.t + side), 1, 1, () => {
+          place(x, y, 1.16 * (p.ties - p.nod) + 0.037 * sin(2.8 * p.t + side) + tug, width, 1, () => {
             ctx.drawImage(left ? pomL : pomR, left ? -45 : -51, left ? 1 : 0);
           });
         }
+        ctx.translate(shift, 0);
         expression(p);
       });
       return matrix;
@@ -318,6 +354,22 @@ const WinterOutfit = (() => {
       });
     }
 
+    function boot(foot, sit, front) {
+      const left = foot.side < 0;
+      const image = left ? bootL : bootR;
+      const x = left ? -86 : -73;
+      place(foot.x, foot.y, foot.angle, 0.67, 0.76 - 0.20 * sit, () => {
+        if (front) {
+          // Keep the ankles behind the cape as the toes come forward.
+          ctx.globalAlpha = ease((sit - 0.30) / 0.48);
+          ctx.beginPath();
+          ctx.roundRect(x, -126, image.width, 150, 45);
+          ctx.clip();
+        }
+        ctx.drawImage(image, x, -165);
+      });
+    }
+
     function paint(p, prop) {
       const f = layout(p);
       const body = draw => place(397 + f.dx, 646 + f.dy, f.tilt, 1, 1, () => {
@@ -326,25 +378,20 @@ const WinterOutfit = (() => {
       });
       const lag = p.nod - p.locks;
       place(538 + f.dx, 794 + f.dy * 0.37, -0.14 + 0.045 * sin(2.1 * p.t)
-        - 0.08 * p.hello + 0.07 * p.swing + 0.2 * lag, 1, 0.94 - 0.14 * p.sit,
+        - 0.08 * p.hello + 0.09 * p.swing + 0.2 * lag + 0.105 * p.rock + 0.17 * p.sit, 1, 0.94 - 0.14 * p.sit,
       () => ctx.drawImage(tail, -32, -191));
-      place(mix(397, f.headX, 0.68), f.headY - 177, p.locks, 1.19, 1.08 - 0.095 * p.sit,
+      place(mix(397, f.headX, 0.68) - 7 * p.turn, f.headY - 177 + 1.25 * p.hairLag, p.locks, 1.19, 1.08 - 0.095 * p.sit,
         () => ctx.drawImage(hair, -325, -155));
-      for (const foot of f.feet) {
-        place(foot.x, foot.y, foot.angle, 0.67, 0.76, () => {
-          const left = foot.side < 0;
-          ctx.drawImage(left ? bootL : bootR, left ? -86 : -73, -165);
-        });
-      }
+      for (const foot of f.feet) boot(foot, p.sit, false);
       body(() => {
-        place(397, 480, 0.002 * p.hem, 0.83 + 0.052 * p.sit, 0.81 - 0.057 * p.sit, () => {
-          ctx.drawImage(cape, -280, -12);
-        });
+        const shift = 82 * Math.tan(f.shoulder);
+        const cloak = draw => place(397, 480, 0.002 * p.hem,
+          (0.83 + 0.137 * p.sit) * cos(f.shoulder), 0.81 - 0.067 * p.sit, draw);
+        cloak(() => panels(cape, -280, -12, 184, 376, shift));
         f.arms.forEach(sleeve);
-        place(397, 480, 0.002 * p.hem, 0.83 + 0.052 * p.sit, 0.81 - 0.057 * p.sit, () => {
-          ctx.drawImage(collar, -146, -8);
-        });
+        cloak(() => ctx.drawImage(collar, -146 + shift, -8));
       });
+      if (p.sit > 0.30) for (const foot of f.feet) boot(foot, p.sit, true);
       const matrix = paintHead(p, f);
       body(() => {
         if (f.toy.item === 'hug') plush(p, f.toy);
