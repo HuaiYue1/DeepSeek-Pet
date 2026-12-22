@@ -16,12 +16,12 @@ const PortraitHands = (() => {
     const drop = (37 * p.hug + 7 * (p.busy + p.eat)) / weight;
     const item = p.busy > p.eat && p.busy > p.hug ? 'busy' : p.hug > p.eat ? 'hug' : 'eat';
     const scoop = 4 * p.hug * (1 - p.hug);
-    const squeeze = p.grip * (0.7 + 0.3 * p.pose.breath);
+    const squeeze = p.grip * (0.7 + 0.3 * p.pose.breath + 0.55 * p.cuddle);
     // Lift from the lap, catch the weight and settle against the chest.
     const toy = {
       item,
       x: 397 + 7 * p.look - 3 * p.hug - 7 * scoop,
-      y: 651 - 153 * p.bite - 9 * p.chew - 5 * p.busy - 38 * p.hug
+      y: 651 - 91 * p.bite - 9 * p.chew - 5 * p.busy - 38 * p.hug
         + 80 * scoop - 5 * squeeze - 15 * (p.hug - p.grip) - 6 * p.sleep,
       angle: 0.035 * sin(2.2 * p.t) - 0.065 * p.sleep - 0.12 * scoop,
       size: sat((p[item] - 0.10) / 0.80) * sat((2 * p[item] - total) * 3),
@@ -58,6 +58,11 @@ const PortraitHands = (() => {
         cy -= 13 * p.balance - 3 * p.lag;
         angle += 0.14 * p.lag;
       }
+      // Reach for the eye or the headdress before taking hold of the prop.
+      const touch = right ? p.tidy : p.rub;
+      cx = mix(cx, (right ? 574 : 317) + 6 * sin(22 * p.t), touch);
+      cy = mix(cy, (right ? 415 : 450) + 3 * cos(22 * p.t), touch);
+      angle = mix(angle, right ? 1.15 : 0.78, touch);
       // Project the contact points using the toy's rotation and compression.
       const localX = side * extent * toy.width;
       const localY = drop * toy.height;
@@ -191,6 +196,15 @@ const PortraitHands = (() => {
           ctx.globalAlpha = size * size * (3 - 2 * size);
           whale(p.sleep);
         } else if (item === 'eat') {
+          // The notch stays on the coin as the hands lower it. Clip the
+          // prop only, so the mouth behind the bite is still visible.
+          if (p.bitten > 0) {
+            ctx.beginPath();
+            ctx.rect(-70, -100, 140, 170);
+            ctx.moveTo(5 + 26 * p.bitten, -63);
+            ctx.arc(5, -63, 26 * p.bitten, 0, 2 * Math.PI);
+            ctx.clip('evenodd');
+          }
           oval(0, 0, 59, 61, gradient(-57, 52, '#ffe699', '#d59346'), '#773d2d', 4);
           oval(0, -1, 47, 48, gradient(-47, 46, '#fbb34a', '#ffeaaa'), '#fff2bf', 4);
           path('M-28 -20H28M0 -20V26', null, '#a9692d', 12);

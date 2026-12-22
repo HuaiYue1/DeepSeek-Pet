@@ -93,13 +93,16 @@ app.whenReady().then(async () => {
         const dx = painted ? rig.dx : 1.7 * pose.waistX + 0.5 * pose.hem;
         const dy = painted ? rig.dy : (pose.waistY - 68 * pose.sit)*1.12 + 37 * pose.sit;
         const oy = painted ? 646 : 656;
-        const pixel = (x, y) => {
+        const sample = (u, v) => {
           const scale = probe.height / 1.24 / 957;
-          const u = 397 + dx + (x-397)*Math.cos(tilt) - (y-oy)*Math.sin(tilt);
-          const v = oy + dy + (x-397)*Math.sin(tilt) + (y-oy)*Math.cos(tilt);
           return probe.getContext('2d').getImageData(Math.floor(probe.width/2 + scale*(u-412)), Math.floor(probe.height / 1.24 * 1.18 + scale*(v-895)), 1, 1).data;
         };
-        return { ...rig, pixel };
+        const pixel = (x, y) => {
+          const u = 397 + dx + (x-397)*Math.cos(tilt) - (y-oy)*Math.sin(tilt);
+          const v = oy + dy + (x-397)*Math.sin(tilt) + (y-oy)*Math.cos(tilt);
+          return sample(u, v);
+        };
+        return { ...rig, pixel, sample };
       };
       const skin = ([r,g,b,a]) => r > 209 && r > b && g > 152 && a > 240;
       const wave = tick('hello', '', 15);
@@ -124,12 +127,25 @@ app.whenReady().then(async () => {
       const blue = hug.pixel(hug.toy.x - 20, hug.toy.y - 30);
       if (blue[2] - blue[0] < 40) throw Error('missing whale');
       if (winter) {
+        for (const foot of hug.feet) {
+          const [r, , b, a] = hug.sample(foot.x, foot.y - 18);
+          if (a < 230 || b - r < 30) throw Error('seated boot hidden by coat');
+        }
         model.setOutfit('maid');
         const swap = tick('idle', 'sit', 1);
         if (swap.toy.size < 0.98 || model.outfit !== 'maid') throw Error('outfit change interrupted hug');
         model.setOutfit('winter');
         const restore = tick('idle', 'sit', 1);
         if (restore.toy.size < 0.98 || model.outfit !== 'winter') throw Error('winter restore interrupted hug');
+      }
+      // The notch must remove only the token, not the coat beneath it.
+      const gold = ([r,g,b,a]) => r > 200 && g > 130 && r - b > 60 && a > 230;
+      const before = tick('eat', 'munch', 22);
+      if (!gold(before.pixel(before.toy.x, before.toy.y - 45))) throw Error('missing token');
+      const after = tick('eat', 'munch', 22);
+      const notch = after.pixel(after.toy.x, after.toy.y - 45);
+      if (gold(notch) || notch[3] < 230 || !gold(after.pixel(after.toy.x + 22, after.toy.y - 6))) {
+        throw Error('incorrect bite mask');
       }
     }
     const names = Object.keys(states);

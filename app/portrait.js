@@ -301,7 +301,7 @@ const Portrait = (() => {
       for (const i of [-1, 1]) {
         const sway = 0.027 * p.lag + p.hair * 0.0012 + 0.016 * sin(2 * p.t + i);
         pose(i < 0 ? 214 : 580, 435, -sway - i * 0.03 * p.tuck,
-          headX * 0.63, headY * 0.68, 1, 1 - p.sit * 0.06, () => draw(i < 0 ? 'hairL' : 'hairR'));
+          headX * 0.63, headY * 0.68 + p.hairLag, 1, 1 - p.sit * 0.06, () => draw(i < 0 ? 'hairL' : 'hairR'));
       }
       for (const i of [-1, 1]) {
         const f = p.feet[i > 0 ? 1 : 0];

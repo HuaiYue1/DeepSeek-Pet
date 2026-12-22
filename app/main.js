@@ -505,7 +505,8 @@ function releaseDrag() {
       send({ type: 'land' });
     }
   }, 16);
-  return { moved, falling: true };
+  // Let the legs anticipate contact. Only the actual last move sends land.
+  return { moved, falling: true, dropMs: duration };
 }
 
 ipcMain.handle('pet:drag-end', releaseDrag);

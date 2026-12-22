@@ -38,6 +38,7 @@ let character = null;
 let compact = false;
 let falling = false;
 let landedAt = -Infinity;
+let dueAt = Infinity;
 let followUntil = 0;
 let sampling = false;
 const senses = Attention.create();
@@ -768,10 +769,13 @@ function drawCharacter(dt) {
   puppetDue = 0;
   if (character) {
     const crossing = act === 'hop' ? Math.min(1, motion.actT / 0.45) : null;
+    const now = performance.now();
     const pose = character.render(motion, elapsed, {
       dir: facing, travel, held: dragging, width: petW, height: petH, crossing,
-      pointer: senses.pointer, pat: senses.patUntil > performance.now(), falling,
-      landed: (performance.now() - landedAt) / 1000,
+      turning: !!walking && !act,
+      pointer: senses.pointer, pat: senses.patUntil > now, falling,
+      untilFloor: (dueAt - now) / 1000,
+      landed: (now - landedAt) / 1000,
     });
     articulating = pose.active;
     travel = 0;
@@ -853,6 +857,8 @@ function boxPoint(clientX, clientY) {
 function pickUp() {
   dragging = true;
   falling = false;
+  dueAt = Infinity;
+  landedAt = -Infinity;
   followUntil = 0;
   senses.pointer = null;
   // she is carried as the surprised sprite, so her balance is that sprite's
@@ -869,8 +875,9 @@ function pickUp() {
   animate();
 }
 
-function setDown(air = false) {
+function setDown(air = false, dropMs = Infinity) {
   falling = air;
+  dueAt = air ? performance.now() + dropMs : Infinity;
   dragging = false;
   petEl.classList.remove('held');
   Swing.release(swing);
@@ -894,8 +901,8 @@ petEl.addEventListener('mousedown', (e) => {
 window.addEventListener('mouseup', async (e) => {
   if (e.button !== 0 || !pressed) return;
   pressed = false;
-  const { moved, falling: air } = await window.pet.dragEnd();
-  if (dragging) setDown(air);
+  const { moved, falling: air, dropMs } = await window.pet.dragEnd();
+  if (dragging) setDown(air, dropMs);
   else if (!moved) click(e.detail);
 });
 
@@ -942,6 +949,7 @@ window.pet.onCommand((cmd) => {
   attention();
   if (cmd.type === 'land') {
     falling = false;
+    dueAt = Infinity;
     landedAt = performance.now();
   } else if (cmd.type === 'relocated') {
     followUntil = 0;
@@ -991,7 +999,7 @@ window.pet.onCommand((cmd) => {
   } else if (cmd.type === 'drag-end') {
     // the main process stopped following the mouse (she lost focus)
     pressed = false;
-    if (dragging) setDown(cmd.falling);
+    if (dragging) setDown(cmd.falling, cmd.dropMs);
   }
 });
 
