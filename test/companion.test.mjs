@@ -102,3 +102,68 @@ test('release in midair defers landing squash until floor contact', () => {
   assert.ok(tick({ landed: 0.08 }).waistY > 18);
   assert.ok(tick({ landed: 0.5 }).waistY < 3);
 });
+
+test('walking shifts weight, running has a short flight and a stalled step settles', () => {
+  for (const fps of [24, 60, 120]) for (const dir of [-1, 1]) {
+    const tick = rig(fps);
+    const start = tick({ act: 'walk', dir });
+    assert.ok(dir * start.glanceX > dir * start.headTurn && dir * start.headTurn > dir * start.turn);
+    const walk = Array.from({ length: fps * 2 }, () => tick({ act: 'walk', dir, travel: dir * 54 / fps }));
+    const y = walk.slice(fps).map(p => p.waistY * 1.03 * 300 / 957);
+    assert.ok(Math.max(...y) - Math.min(...y) > 3 && Math.max(...y) - Math.min(...y) < 7);
+    assert.ok(walk.every(p => p.rise === 0) && walk.some(p => p.rock > 0.5) && walk.some(p => p.rock < -0.5));
+    const run = Array.from({ length: fps * 2 }, () => tick({ act: 'run', dir, travel: dir * 108 / fps }));
+    const airborne = run.filter(p => p.rise > 0.5);
+    assert.ok(airborne.length > run.length * 0.1 && airborne.length < run.length * 0.45);
+    assert.ok(Math.max(...run.map(p => p.rise)) > 4 && run.every(p => p.rise <= 6));
+    let p = run.at(-1);
+    for (let i = 0; i < fps && p.rise < 2; ++i) p = tick({ act: 'run', dir, travel: dir * 108 / fps });
+    assert.ok(p.rise >= 2);
+    for (let i = 0; i < fps * 0.15; ++i) p = tick({ act: 'run', dir });
+    assert.equal(p.rise, 0);
+    for (let i = 0; i < fps * 0.35; ++i) p = tick({ act: 'walk-stop', dir });
+    assert.ok(p.feet.every(f => f.y === 376) && Math.abs(p.waistY) < 3);
+    const pivot = tick({ turning: true, dir: -dir, pointer: [dir, 0] });
+    assert.ok(pivot.glanceX * dir < 0 && pivot.feet.every(f => f.y === 376));
+  }
+});
+
+test('boots reach the floor before the squat for short and long drops, even with a late land event', () => {
+  for (const fps of [24, 60, 120]) for (const duration of [0.14, 0.297, 0.95]) {
+    const tick = rig(fps);
+    for (let i = 0; i < fps; ++i) tick({ sprite: 'aha', held: true });
+    let high = 0;
+    for (let i = 0; i / fps < duration; ++i) {
+      const p = tick({ falling: true, untilFloor: duration - i / fps });
+      high = Math.max(high, 376 - p.feet[0].y);
+      assert.ok(p.waistY < 3 && !p.tidy);
+    }
+    assert.ok(high > 15);
+    const waiting = tick({ falling: true, untilFloor: -0.01 });
+    assert.ok(waiting.feet.every(f => f.y === 376) && waiting.waistY < 3);
+    const impact = tick({ landed: 0 });
+    assert.ok(impact.feet.every(f => f.y === 376) && impact.waistY < 3);
+    const squat = tick({ landed: 0.08 });
+    assert.ok(squat.feet.every(f => f.y === 376) && squat.waistY > 33 && squat.hairLag < 0);
+    let p;
+    for (let i = 0; i < fps * 0.7; ++i) p = tick({ landed: 0.1 + i / fps });
+    assert.ok(p.tidy > 0.9 && Math.abs(p.waistY) < 3);
+    for (let i = 0; i < fps; ++i) p = tick({ landed: 0.8 + i / fps });
+    assert.ok(p.tidy < 0.001);
+  }
+});
+
+test('a walk into a rest rubs the eye before the hug while a direct sit skips the rub', () => {
+  const tick = rig();
+  for (let i = 0; i < 60; i++) tick({ act: 'walk', travel: 1 });
+  for (let i = 0; i < 18; i++) tick({ act: 'walk-stop' });
+  const rest = Array.from({ length: 330 }, () => tick({ act: 'sit' }));
+  assert.ok(rest[39].rub > 0.95 && rest[39].blink > 0.95 && rest[39].hug === 0);
+  assert.ok(rest[132].rub < 0.001 && rest[132].hug > 0.98);
+  assert.ok(rest[239].glanceY > 1 && rest[325].glanceY < 0.1);
+  const direct = rig();
+  const sit = Array.from({ length: 60 }, () => direct({ act: 'sit' }));
+  assert.ok(sit.every(p => !p.rub) && sit.at(-1).hug > 0.95);
+  const interrupted = Array.from({ length: 60 }, () => tick({ sprite: 'aha', held: true }));
+  assert.ok(interrupted.at(-1).hug < 0.01 && interrupted.at(-1).sit < 0.01);
+});

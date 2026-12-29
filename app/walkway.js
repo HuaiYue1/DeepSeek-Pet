@@ -11,6 +11,14 @@ const right = (r) => r.x + r.width;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const feetOf = (win, pet) => bottom(win) - pet.floor;
 
+// Transparent margins may hang off screen. Round inward so that an odd
+// body width can't leave half a pixel over the far edge on every step.
+export function fitX(x, width, bodyWidth, area) {
+  if (area.width <= bodyWidth) return Math.round(area.x + (area.width - width) / 2);
+  const margin = (width - bodyWidth) / 2;
+  return clamp(Math.round(x), Math.ceil(area.x - margin), Math.floor(right(area) - width + margin));
+}
+
 // The display under a point, or else the nearest one.
 export function displayAt(displays, x, y) {
   let best = null;
@@ -81,7 +89,10 @@ export function walkStep(win, dx, pet, displays, cross) {
     const grounded = Math.abs(feet - bottom(wa)) <= 4;
     const nextFeet = grounded ? bottom(nwa) : clamp(feet, nwa.y + pet.h, bottom(nwa));
     const y = win.y + (nextFeet - feet);
-    return { x, y, hop: Math.abs(y - win.y) > 2 };
+    // A change of floor is a single jump. A short last step can otherwise
+    // leave her suspended over the old display, even after the walk ends.
+    if (Math.abs(y - win.y) > 2) return { x: fitX(x, win.width, pet.w, nwa), y, hop: true };
+    return { x, y, hop: false };
   }
   const edge = dx > 0 ? right(wa) - margin - pet.w : wa.x - margin;
   return { x: dx > 0 ? Math.max(win.x, Math.min(x, edge)) : Math.min(win.x, Math.max(x, edge)), y: win.y, hop: false };

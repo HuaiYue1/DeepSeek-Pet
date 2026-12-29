@@ -128,13 +128,14 @@ const Portrait = (() => {
     return result;
   }
 
-  function create(canvas, image, outfit = 'maid', atlas = null) {
+  function create(canvas, image, outfit = 'maid', atlas = null, gaitAtlas = null) {
     const art = layers(image);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const joints = Companion.createPose();
+    const gait = gaitAtlas && WinterOutfit.valid(gaitAtlas) ? WinterGait.create() : null;
     let winter, winterArt;
     function setOutfit(name) {
-      if (name === 'winter' && atlas) winterArt ??= WinterOutfit.create(ctx, atlas);
+      if (name === 'winter' && atlas) winterArt ??= WinterOutfit.create(ctx, atlas, gaitAtlas);
       winter = name === 'winter' ? winterArt : null;
     }
     setOutfit(outfit);
@@ -301,7 +302,7 @@ const Portrait = (() => {
       for (const i of [-1, 1]) {
         const sway = 0.027 * p.lag + p.hair * 0.0012 + 0.016 * sin(2 * p.t + i);
         pose(i < 0 ? 214 : 580, 435, -sway - i * 0.03 * p.tuck,
-          headX * 0.63, headY * 0.68, 1, 1 - p.sit * 0.06, () => draw(i < 0 ? 'hairL' : 'hairR'));
+          headX * 0.63, headY * 0.68 + p.hairLag, 1, 1 - p.sit * 0.06, () => draw(i < 0 ? 'hairL' : 'hairR'));
       }
       for (const i of [-1, 1]) {
         const f = p.feet[i > 0 ? 1 : 0];
@@ -316,6 +317,13 @@ const Portrait = (() => {
 
     function render(m, dt, input) {
       p = Companion.step(joints, m, dt, input);
+      // Keep the stride current through a mid-walk outfit change. Side
+      // poses already include their own take-off and landing.
+      const side = gait && WinterGait.step(gait, m, dt, input, p);
+      if (winter && side) {
+        p.rise = 0;
+        p.active = true;
+      }
       const ratio = min(3, max(1.5, window.devicePixelRatio || 1));
       const w = Math.round(input.width * PAD * ratio);
       const h = Math.round(input.height * 1.24 * ratio);
@@ -332,7 +340,7 @@ const Portrait = (() => {
       ctx.clearRect(0, 0, w, h);
       const k = sy / UNIT;
       ctx.setTransform(k, 0, 0, k, w / 2 - k * CX, sy * (1.18 - p.rise / 400) - GROUND * k);
-      if (winter) headMatrix = winter.paint(p, drawHands.prop);
+      if (winter) headMatrix = winter.paint(p, drawHands.prop, side);
       else paint();
       return p;
     }
