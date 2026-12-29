@@ -118,7 +118,7 @@ const WinterOutfit = (() => {
     return canvas;
   }
 
-  function create(ctx, atlas) {
+  function create(ctx, atlas, gaitAtlas) {
     if (!valid(atlas)) throw Error('Unexpected winter sprite sheet dimensions');
     const source = (...args) => cut(atlas, ...args);
     const head = source(100, 0, 669, 552);
@@ -260,13 +260,29 @@ const WinterOutfit = (() => {
 
     const sleevePatch = source(827, 640, 60, 56);
     const headAt = (x, y) => ((x - 429) / 251) ** 2 + ((y - 269) / 216) ** 2 < 1;
-    function paintHead(p, f) {
+    function paintHead(p, f, side) {
       let matrix;
       const shift = 90 * Math.tan(f.yaw);
       place(f.headX, f.headY, f.headAngle, 1.048 * cos(f.yaw), 1, () => {
         ctx.translate(-430, -535);
         matrix = ctx.getTransform().inverse();
+        // In the front drawing the little flukes stick out on our right.
+        // Hide them behind the hood for the middle of a rightward turn.
+        ctx.save();
+        if (side?.dir > 0 && side.turn > 0.15) {
+          const x = a => a + shift * (769 - a) / 189;
+          const edge = new Path2D();
+          edge.moveTo(100, 0);
+          edge.lineTo(x(585), 0);
+          edge.lineTo(x(602), 166);
+          edge.quadraticCurveTo(x(616), 185, x(630), 213);
+          edge.quadraticCurveTo(x(677), 231, 769, 292);
+          edge.lineTo(769, 552);
+          edge.lineTo(100, 552);
+          ctx.clip(edge);
+        }
         panels(head, 100, 0, 180, 480, shift);
+        ctx.restore();
         const lag = p.nod - p.locks;
         place(422 + shift, 100, 0.32 * p.pose.ahoge + 0.23 * lag + 0.044 * sin(3.3 * p.t), 1, 1, () => {
           ctx.drawImage(spout, -113, -100);
@@ -370,15 +386,19 @@ const WinterOutfit = (() => {
       });
     }
 
-    function paint(p, prop) {
+    function paint(p, prop, side) {
+      if (side && side.turn >= 0.55) return WinterGait.paint(ctx, gaitAtlas, tail, side, p);
       const f = layout(p);
       const body = draw => place(397 + f.dx, 646 + f.dy, f.tilt, 1, 1, () => {
         ctx.translate(-397, -646);
         draw();
       });
       const lag = p.nod - p.locks;
-      place(538 + f.dx, 794 + f.dy * 0.37, -0.14 + 0.045 * sin(2.1 * p.t)
-        - 0.08 * p.hello + 0.09 * p.swing + 0.2 * lag + 0.105 * p.rock + 0.17 * p.sit, 1, 0.94 - 0.14 * p.sit,
+      // On a right turn the tail passes behind the cloak before it can
+      // emerge on the other side. Let the head lead the change of view.
+      const fold = side?.dir > 0 ? ease(side.turn / 0.55) : 0;
+      place(538 + f.dx - 120 * fold, 794 + f.dy * 0.37, -0.14 + 0.045 * sin(2.1 * p.t)
+        - 0.08 * p.hello + 0.09 * p.swing + 0.2 * lag + 0.105 * p.rock + 0.17 * p.sit, 1 - 0.6 * fold, 0.94 - 0.14 * p.sit,
       () => ctx.drawImage(tail, -32, -191));
       place(mix(397, f.headX, 0.68) - 7 * p.turn, f.headY - 177 + 1.25 * p.hairLag, p.locks, 1.19, 1.08 - 0.095 * p.sit,
         () => ctx.drawImage(hair, -325, -155));
@@ -392,7 +412,7 @@ const WinterOutfit = (() => {
         cloak(() => ctx.drawImage(collar, -146 + shift, -8));
       });
       if (p.sit > 0.30) for (const foot of f.feet) boot(foot, p.sit, true);
-      const matrix = paintHead(p, f);
+      const matrix = side && side.turn >= 0.29 ? WinterGait.head(ctx, gaitAtlas, side, p) : paintHead(p, f, side);
       body(() => {
         if (f.toy.item === 'hug') plush(p, f.toy);
         else prop(f.toy, p);

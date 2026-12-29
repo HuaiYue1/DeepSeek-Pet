@@ -19,6 +19,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('pet:init', () => ({
     companion, outfit,
     winterAtlas: companion ? 'data:image/webp;base64,' + fs.readFileSync(path.join(root, 'app/winter.webp'), 'base64') : null,
+    winterGait: companion ? 'data:image/webp;base64,' + fs.readFileSync(path.join(root, 'app/winter-gait.webp'), 'base64') : null,
     portrait: companion ? 'data:image/webp;base64,' + fs.readFileSync(path.join(root, 'app/whale.webp'), 'base64') : null,
     states: STATES, moreLines: MORE_LINES, eventLines: EVENT_LINES, rigs: RIGS, sprites,
     roam: false, geometry: { petW: 204, petH: 300, floor: 18 },
@@ -146,6 +147,33 @@ app.whenReady().then(async () => {
       const notch = after.pixel(after.toy.x, after.toy.y - 45);
       if (gold(notch) || notch[3] < 230 || !gold(after.pixel(after.toy.x + 22, after.toy.y - 6))) {
         throw Error('incorrect bite mask');
+      }
+      // Use the actual page instance so this also exercises atlas loading.
+      // The trailing flukes extend outside the nominal pet box. The same
+      // point ahead of her must let the desktop receive the mouse.
+      if (winter) {
+        for (const dir of [-1, 1]) {
+          walk({ dir, distance: 30, line: null });
+          for (let i = 0; i < 18; i++) drawCharacter(1 / 30);
+          if (!character.hit(0.5 - dir * 0.55, 0.745) || character.hit(0.5 + dir * 0.55, 0.745)) {
+            throw Error('side view did not follow direction ' + dir);
+          }
+          if (!character.headAt(0.5, 0.32) || character.headAt(0.5, 0.85)) throw Error('side head hit test');
+          // Sample both passing poses at the largest desktop size. Only
+          // one boot is supporting her; its sole must reach the floor.
+          for (let i = 1; i <= 18; i++) {
+            character.render(motion, 1 / 30, {
+              dir, width: 326, height: 480, travel: dir * 190 * 480 / 957 / 24
+            });
+            if (i !== 6 && i !== 18) continue;
+            const scale = frameCanvas.height / 1.24 / 480;
+            const row = Math.floor((480 * 1.18 - 1) * scale);
+            const strip = frameContext.getImageData(frameCanvas.width / 2 - 50, row, 100, 1).data;
+            if (!strip.some((v, j) => j % 4 === 3 && v > 125)) throw Error('walking boot above the floor');
+          }
+          stopWalking();
+          for (let i = 0; i < 12; i++) drawCharacter(1 / 30);
+        }
       }
     }
     const names = Object.keys(states);

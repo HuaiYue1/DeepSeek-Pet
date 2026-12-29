@@ -1003,6 +1003,19 @@ window.pet.onCommand((cmd) => {
   }
 });
 
+async function winterSheet(src) {
+  if (!src) return null;
+  try {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    if (WinterOutfit.valid(image)) return image;
+  } catch (error) {
+    console.warn('Winter illustration unavailable', error);
+  }
+  return null;
+}
+
 async function start() {
   const init = await window.pet.init();
   ({ states, moreLines, sprites } = init);
@@ -1019,18 +1032,8 @@ async function start() {
           const image = new Image();
           image.src = init.portrait;
           await image.decode();
-          let atlas = null;
-          if (init.winterAtlas) {
-            try {
-              const parts = new Image();
-              parts.src = init.winterAtlas;
-              await parts.decode();
-              if (WinterOutfit.valid(parts)) atlas = parts;
-            } catch (error) {
-              console.warn('Winter illustration unavailable', error);
-            }
-          }
-          character = Portrait.create(frameCanvas, image, init.outfit, atlas);
+          const [atlas, gait] = await Promise.all([winterSheet(init.winterAtlas), winterSheet(init.winterGait)]);
+          character = Portrait.create(frameCanvas, image, init.outfit, atlas, gait);
           petEl.classList.add('portrait');
         } catch (error) {
           console.warn('Using fallback whale drawing', error);

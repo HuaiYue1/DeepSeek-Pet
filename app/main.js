@@ -413,6 +413,7 @@ ipcMain.handle('pet:init', () => ({
   outfit: settings.outfit,
   portrait: settings.companion ? loadPortrait('whale.webp') : null,
   winterAtlas: settings.companion ? loadPortrait('winter.webp') : null,
+  winterGait: settings.companion ? loadPortrait('winter-gait.webp') : null,
   sprites: settings.companion ? {} : sprites,
   animations: settings.companion ? {} : animations,
   geometry: geometry(),
